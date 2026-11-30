@@ -26,6 +26,25 @@ service cloud.firestore {
       return data.keys().toSet() == ['name', 'requesterUid', 'subject', 'description', 'status', 'createdAt', 'updatedAt'].toSet();
     }
 
+    function isTicketOwner() {
+      return isRequester() && resource.data.requesterUid == request.auth.uid;
+    }
+
+    function canEditDetails(changed, data) {
+      return resource.data.status in ['new', 'in_progress']
+        && changed.hasOnly(['subject', 'description', 'updatedAt'])
+        && validText(data.subject, 3, 120)
+        && validText(data.description, 10, 3000)
+        && data.updatedAt == request.time;
+    }
+
+    function canSaveFeedback(changed, data) {
+      return resource.data.status == 'resolved'
+        && changed.hasOnly(['feedback', 'feedbackAt'])
+        && validText(data.feedback, 2, 1000)
+        && data.feedbackAt == request.time;
+    }
+
     match /requesters/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid
         && request.auth.token.firebase.sign_in_provider == 'password';
@@ -48,12 +67,14 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
 
-      allow get, list: if isAdmin()
-        || (isRequester() && resource.data.requesterUid == request.auth.uid);
+      allow get, list: if isAdmin() || isTicketOwner();
       allow update: if isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
         && request.resource.data.status in ['new', 'in_progress', 'resolved']
         && request.resource.data.updatedAt == request.time;
+      allow update: if isTicketOwner()
+        && (canEditDetails(request.resource.data.diff(resource.data).affectedKeys(), request.resource.data)
+          || canSaveFeedback(request.resource.data.diff(resource.data).affectedKeys(), request.resource.data));
     }
   }
 }

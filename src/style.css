@@ -57,6 +57,8 @@ nav { display: flex; align-items: center; gap: 6px; }
 #history-list li { padding: 11px 0; border-top: 1px solid var(--border); }
 #history-list li:last-child { padding-bottom: 0; }
 #history-list li > div { margin-top: 4px; display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+#history-list .ticket-action { min-height: 40px; margin-top: 9px; }
+#history-notice { margin: 8px 0 10px; }
 #detail-read-status { margin-top: 8px; }
 .icon-tile { display: grid; place-items: center; width: 41px; height: 41px; border-radius: 9px; color: var(--accent); background: var(--soft); flex: 0 0 auto; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 17px 16px; }
@@ -103,8 +105,7 @@ footer { margin-top: 39px; border-top: 1px solid var(--border); padding: 16px 0 
 .message.error { background: #fcece7; color: #842d21; }
 .success-icon { margin-bottom: 12px; }
 #confirmation > p { margin-top: 8px; color: var(--muted); }
-#copy-message { min-height: 1.55em; margin-bottom: 10px; }
-.reference { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin-top: 17px; padding: 9px 10px 9px 13px; border-radius: 8px; background: var(--soft); }
+#another-ticket { margin-top: 14px; }
 code { overflow-wrap: anywhere; font-size: .9rem; }
 
 .panel-intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; }
@@ -137,9 +138,16 @@ dialog { width: min(540px, calc(100% - 28px)); max-height: calc(100% - 28px); pa
 dialog::backdrop { background: #122b24a1; }
 dialog h2 { font-size: 1.45rem; line-height: 1.25; letter-spacing: -.025em; margin: 8px 0; overflow-wrap: anywhere; }
 .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); }
+.detail-head h2 { color: var(--ink); min-width: 0; }
+.detail-head .icon-button { flex: 0 0 44px; }
 .detail-meta { display: flex; flex-wrap: wrap; gap: 1px 10px; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
 .detail-meta span:first-child { font-weight: 700; }
 .detail-description { white-space: pre-wrap; overflow-wrap: anywhere; margin: 16px 0; padding: 14px 0; border-block: 1px solid var(--border); }
+.feedback-subject { color: var(--muted); margin: 6px 0 14px; overflow-wrap: anywhere; }
+.detail-feedback { padding: 12px; margin-bottom: 14px; background: var(--soft); border-radius: 8px; }
+.detail-feedback h3 { font-size: .875rem; margin-bottom: 4px; }
+.detail-feedback p { white-space: pre-wrap; overflow-wrap: anywhere; }
+#ticket-edit-form { margin-top: 12px; }
 
 @media (max-width: 760px) {
   .shell { width: calc(100% - 36px); }

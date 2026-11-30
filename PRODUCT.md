@@ -16,4 +16,4 @@ Compañeros autorizados que necesitan enviar y consultar sus solicitudes. La per
 
 ## Flujo
 
-Cada solicitante elige su nombre y entra con su contraseña. El formulario recoge el asunto y la descripción y devuelve un código de referencia. Cada solicitante puede consultar el estado y los detalles de sus tickets. El panel permite encontrar todas las solicitudes y actualizar su estado.
+Cada solicitante elige su nombre y entra con su contraseña. El formulario recoge el asunto y la descripción. Cada solicitante puede consultar sus tickets, editar los que estén nuevos o en curso y dejar retroalimentación en los resueltos. El panel permite encontrar todas las solicitudes, leer los comentarios y actualizar su estado.

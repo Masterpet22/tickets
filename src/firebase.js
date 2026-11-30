@@ -51,7 +51,6 @@ export async function submitTicket(details, requester) {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  return ticket.id;
 }
 
 export function login(email, password) {
@@ -84,4 +83,12 @@ export function watchTickets(onChange, onError, requesterUid) {
 
 export function saveStatus(id, status) {
   return updateDoc(doc(db, 'tickets', id), { status, updatedAt: serverTimestamp() });
+}
+
+export function editTicket(id, details) {
+  return updateDoc(doc(db, 'tickets', id), { ...details, updatedAt: serverTimestamp() });
+}
+
+export function saveFeedback(id, feedback) {
+  return updateDoc(doc(db, 'tickets', id), { feedback, feedbackAt: serverTimestamp() });
 }

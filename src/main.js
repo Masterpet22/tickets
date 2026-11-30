@@ -5,9 +5,8 @@ import fileIcon from 'lucide/icons/file-text.svg?raw';
 import checkIcon from 'lucide/icons/check.svg?raw';
 import searchIcon from 'lucide/icons/search.svg?raw';
 import closeIcon from 'lucide/icons/x.svg?raw';
-import copyIcon from 'lucide/icons/copy.svg?raw';
 import inboxIcon from 'lucide/icons/inbox.svg?raw';
-import { available, localMode, observeUser, loadRequester, submitTicket, login, loginRequester, logout, hasAdminAccess, watchTickets, saveStatus } from './firebase.js';
+import { available, localMode, observeUser, loadRequester, submitTicket, login, loginRequester, logout, hasAdminAccess, watchTickets, saveStatus, editTicket, saveFeedback } from './firebase.js';
 import { requesters } from './requesters.js';
 import './style.css';
 
@@ -74,12 +73,7 @@ app.innerHTML = `
           <section id="confirmation" hidden>
             <span class="icon-tile success-icon">${checkIcon}</span>
             <h2 tabindex="-1" id="confirmation-title">Solicitud enviada</h2>
-            <p>Guarda este código para identificar tu solicitud.</p>
-            <div class="reference">
-              <code id="ticket-code"></code>
-              <button class="secondary" type="button" id="copy-code">${copyIcon} Copiar</button>
-            </div>
-            <p id="copy-message" role="status"></p>
+            <p>Puedes consultar el estado en Mis tickets.</p>
             <button class="primary" type="button" id="another-ticket">Enviar otra solicitud ${arrowIcon}</button>
           </section>
         </div>
@@ -98,7 +92,8 @@ app.innerHTML = `
           </div>
         </aside>
         <section class="card my-tickets" id="request-history" aria-labelledby="history-title" hidden>
-          <div class="card-heading"><span class="icon-tile">${inboxIcon}</span><h2 id="history-title">Mis tickets</h2></div>
+          <div class="card-heading"><span class="icon-tile">${inboxIcon}</span><h2 id="history-title" tabindex="-1">Mis tickets</h2></div>
+          <p id="history-notice" class="message" role="status" hidden></p>
           <p id="history-message" role="status"></p>
           <ul id="history-list"></ul>
         </section>
@@ -138,15 +133,31 @@ app.innerHTML = `
     <footer><span>Mesa de ayuda</span><span id="mode-indicator" hidden></span></footer>
   </main>
   <dialog id="ticket-detail" aria-labelledby="detail-subject">
-    <div class="detail-head"><code id="detail-code"></code><button class="icon-button" type="button" id="close-detail" aria-label="Cerrar detalle">${closeIcon}</button></div>
-    <h2 id="detail-subject"></h2>
-    <p class="detail-meta"><span id="detail-name"></span> <span id="detail-email"></span></p>
-    <p id="detail-read-status"></p>
-    <p class="detail-description" id="detail-description"></p>
+    <div class="detail-head"><h2 id="detail-subject"></h2><button class="icon-button" type="button" id="close-detail" aria-label="Cerrar detalle">${closeIcon}</button></div>
+    <div id="detail-summary">
+      <p class="detail-meta"><code id="detail-code" hidden></code><span id="detail-name"></span> <span id="detail-email"></span></p>
+      <p id="detail-read-status"></p>
+      <p class="detail-description" id="detail-description"></p>
+      <section class="detail-feedback" id="detail-feedback" hidden><h3>Retroalimentación</h3><p id="detail-feedback-text"></p></section>
+    </div>
     <form id="status-form">
       <div class="field"><label for="detail-status">Estado</label><select id="detail-status">${statusOptions}</select></div>
       <p id="detail-message" class="message" role="status" hidden></p>
       <div class="form-end"><button class="primary" id="save-status">Guardar estado ${checkIcon}</button></div>
+    </form>
+    <form id="ticket-edit-form" hidden>
+      <div class="fields">
+        <div class="field wide"><label for="edit-subject">Asunto</label><input id="edit-subject" name="subject" required minlength="3" maxlength="120"></div>
+        <div class="field wide"><label for="edit-description">Descripción</label><textarea id="edit-description" name="description" rows="4" required minlength="10" maxlength="3000"></textarea></div>
+      </div>
+      <p id="edit-message" class="message" role="status" hidden></p>
+      <div class="form-end"><button class="primary" id="save-edit">Guardar cambios ${checkIcon}</button></div>
+    </form>
+    <form id="feedback-form" hidden>
+      <p class="feedback-subject" id="feedback-subject"></p>
+      <div class="field"><label for="feedback-text">¿Cómo fue la atención?</label><textarea id="feedback-text" name="feedback" rows="4" required minlength="2" maxlength="1000"></textarea></div>
+      <p id="feedback-message" class="message" role="status" hidden></p>
+      <div class="form-end"><button class="primary" id="save-feedback">Guardar comentario ${checkIcon}</button></div>
     </form>
   </dialog>
 `;
@@ -168,6 +179,7 @@ let panelRevision = 0;
 let tickets = [];
 let filter = 'all';
 let activeTicket;
+let detailMode;
 let requestRevision = 0;
 let requester;
 let stopWatchingOwn;
@@ -213,10 +225,17 @@ function renderOwnTickets(items) {
     open.className = 'ticket-button';
     open.type = 'button';
     open.textContent = ticket.subject;
-    open.addEventListener('click', () => openTicket(ticket, true));
+    open.addEventListener('click', () => openTicket(ticket, 'view'));
     date.textContent = ticket.createdAt ? dateFormat.format(ticket.createdAt.toDate()) : 'Enviando…';
     summary.append(date, statusBadge(ticket.status));
-    row.append(open, summary);
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'secondary ticket-action';
+    const resolved = ticket.status === 'resolved';
+    action.textContent = resolved ? 'Retroalimentación' : 'Editar';
+    action.setAttribute('aria-label', `${action.textContent}: ${ticket.subject}`);
+    action.addEventListener('click', () => openTicket(ticket, resolved ? 'feedback' : 'edit'));
+    row.append(open, summary, action);
     list.append(row);
   }
 }
@@ -232,8 +251,8 @@ async function renderRequest() {
   find('request-history').hidden = true;
   find('request-guide').hidden = false;
   find('history-list').replaceChildren();
+  showMessage('history-notice', '');
   find('confirmation').hidden = true;
-  find('copy-message').textContent = '';
   find('requester-name').textContent = '';
   find('request-intro').textContent = 'Selecciona tu nombre e ingresa tu contraseña.';
   requestForm.reset();
@@ -320,22 +339,31 @@ find('request-sign-out').addEventListener('click', async () => {
   }
 });
 description.addEventListener('input', updateCount);
-requestForm.addEventListener('input', event => event.target.setCustomValidity(''));
+for (const form of [requestForm, find('ticket-edit-form'), find('feedback-form')]) {
+  form.addEventListener('input', event => event.target.setCustomValidity(''));
+}
+
+function readText(field, minimum) {
+  const value = field.value.trim();
+  if (value.length >= minimum) return value;
+  field.setCustomValidity(`Escribe al menos ${minimum} caracteres.`);
+  field.reportValidity();
+}
+
+function readDetails(form) {
+  const subject = readText(form.elements.subject, 3);
+  if (subject === undefined) return;
+  const description = readText(form.elements.description, 10);
+  if (description !== undefined) return { subject, description };
+}
+
 requestForm.addEventListener('submit', async event => {
   event.preventDefault();
   const button = find('submit-ticket');
   if (!requester || button.disabled) return;
   const revision = requestRevision;
-  const details = Object.fromEntries(new FormData(requestForm));
-  const minimums = { subject: 3, description: 10 };
-  for (const key of Object.keys(details)) {
-    details[key] = details[key].trim();
-    if (details[key].length < minimums[key]) {
-      requestForm.elements[key].setCustomValidity(`Escribe al menos ${minimums[key]} caracteres.`);
-      requestForm.elements[key].reportValidity();
-      return;
-    }
-  }
+  const details = readDetails(requestForm);
+  if (!details) return;
 
   setBusy(button, true, 'Enviando…', arrowIcon);
   showMessage('request-message', '');
@@ -343,9 +371,8 @@ requestForm.addEventListener('submit', async event => {
     if (revision === requestRevision) showMessage('request-message', 'Esperando confirmación de Firebase…');
   }, 5000);
   try {
-    const id = await submitTicket(details, requester);
+    await submitTicket(details, requester);
     if (revision !== requestRevision) return;
-    find('ticket-code').textContent = ticketCode(id);
     requestForm.reset();
     updateCount();
     requestForm.hidden = true;
@@ -361,18 +388,8 @@ requestForm.addEventListener('submit', async event => {
   }
 });
 
-find('copy-code').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText(find('ticket-code').textContent);
-    find('copy-message').textContent = 'Código copiado.';
-  } catch {
-    find('copy-message').textContent = 'Selecciona el código para copiarlo.';
-  }
-});
-
 find('another-ticket').addEventListener('click', () => {
   find('confirmation').hidden = true;
-  find('copy-message').textContent = '';
   showMessage('request-message', '');
   requestForm.hidden = false;
   find('subject').focus();
@@ -416,22 +433,80 @@ function renderTickets() {
     : 'Las solicitudes aparecerán aquí cuando alguien envíe un ticket.';
 }
 
-function openTicket(ticket, readOnly = false) {
+function openTicket(ticket, mode = 'admin') {
   activeTicket = ticket.id;
-  find('detail-code').textContent = ticketCode(ticket.id);
-  find('detail-subject').textContent = ticket.subject;
+  detailMode = mode;
+  const admin = mode === 'admin';
+  const editing = mode === 'edit';
+  const givingFeedback = mode === 'feedback';
+  find('detail-code').hidden = !admin;
+  find('detail-code').textContent = admin ? ticketCode(ticket.id) : '';
+  find('detail-subject').textContent = editing ? 'Editar solicitud' : givingFeedback ? 'Retroalimentación' : ticket.subject;
   find('detail-name').textContent = ticket.name;
   find('detail-email').textContent = ticket.email ?? '';
   find('detail-description').textContent = ticket.description;
-  find('status-form').hidden = readOnly;
-  find('detail-read-status').hidden = !readOnly;
+  find('detail-summary').hidden = editing || givingFeedback;
+  find('status-form').hidden = !admin;
+  find('detail-read-status').hidden = admin;
   find('detail-read-status').replaceChildren(statusBadge(ticket.status));
+  find('detail-feedback').hidden = !ticket.feedback;
+  find('detail-feedback-text').textContent = ticket.feedback ?? '';
   find('detail-status').value = ticket.status;
+  find('ticket-edit-form').hidden = !editing;
+  find('feedback-form').hidden = !givingFeedback;
+  find('edit-subject').value = ticket.subject;
+  find('edit-description').value = ticket.description;
+  find('feedback-subject').textContent = ticket.subject;
+  find('feedback-text').value = ticket.feedback ?? '';
+  for (const field of [find('edit-subject'), find('edit-description'), find('feedback-text')]) field.setCustomValidity('');
   showMessage('detail-message', '');
+  showMessage('edit-message', '');
+  showMessage('feedback-message', '');
+  if (!admin) showMessage('history-notice', '');
   detail.showModal();
+  if (editing) find('edit-subject').focus();
+  if (givingFeedback) find('feedback-text').focus();
 }
 
 find('close-detail').addEventListener('click', () => detail.close());
+for (const [mode, formId, buttonId, label, notice] of [
+  ['edit', 'ticket-edit-form', 'save-edit', 'Guardar cambios', 'Cambios guardados.'],
+  ['feedback', 'feedback-form', 'save-feedback', 'Guardar comentario', 'Retroalimentación guardada.'],
+]) {
+  find(formId).addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = find(buttonId);
+    if (!requester || panel || detailMode !== mode || button.disabled) return;
+    const feedback = mode === 'feedback';
+    const form = event.currentTarget;
+    const value = feedback ? readText(form.elements.feedback, 2) : readDetails(form);
+    if (!value) return;
+    const id = activeTicket;
+    const revision = requestRevision;
+    const messageId = `${mode}-message`;
+    setBusy(button, true, 'Guardando…', checkIcon);
+    showMessage(messageId, '');
+    try {
+      if (feedback) await saveFeedback(id, value);
+      else await editTicket(id, value);
+      if (revision !== requestRevision) return;
+      if (detail.open && activeTicket === id && detailMode === mode) {
+        detail.close();
+        find('history-title').focus();
+      }
+      showMessage('history-notice', notice);
+    } catch (error) {
+      if (revision !== requestRevision || !detail.open || activeTicket !== id || detailMode !== mode) return;
+      const message = error.code === 'permission-denied'
+        ? 'El ticket cambió de estado o de permisos. Ciérralo y vuelve a abrirlo.'
+        : errorText(error, 'No pudimos guardar el cambio. Vuelve a intentar.');
+      showMessage(messageId, message, true);
+    } finally {
+      setBusy(button, false, label, checkIcon);
+    }
+  });
+}
+
 find('status-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (!panel) return;

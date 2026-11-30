@@ -1,6 +1,6 @@
 # Mesa de ayuda
 
-Cada solicitante elige su nombre en la lista e ingresa su contraseña. Puede enviar tickets escribiendo solo el asunto y la descripción, y revisar el historial de su cuenta. Recibe un código después de que Firebase confirma el guardado. Desde el panel privado puedes buscar todos los tickets y cambiar su estado a **Nuevo**, **En curso** o **Resuelto**.
+Cada solicitante elige su nombre en la lista e ingresa su contraseña. Puede enviar tickets con asunto y descripción, y revisar su historial. Puede editar sus tickets nuevos o en curso y dejar un comentario de retroalimentación en los resueltos. Desde el panel privado puedes buscar todos los tickets, leer la retroalimentación y cambiar su estado a **Nuevo**, **En curso** o **Resuelto**.
 
 ## Enlaces de producción
 
