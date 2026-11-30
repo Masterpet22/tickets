@@ -227,15 +227,15 @@ function renderOwnTickets(items) {
     open.textContent = ticket.subject;
     open.addEventListener('click', () => openTicket(ticket, 'view'));
     date.textContent = ticket.createdAt ? dateFormat.format(ticket.createdAt.toDate()) : 'Enviando…';
-    summary.append(date, statusBadge(ticket.status));
     const action = document.createElement('button');
     action.type = 'button';
     action.className = 'secondary ticket-action';
     const resolved = ticket.status === 'resolved';
-    action.textContent = resolved ? 'Retroalimentación' : 'Editar';
+    action.textContent = resolved ? 'Opinar' : 'Editar';
     action.setAttribute('aria-label', `${action.textContent}: ${ticket.subject}`);
     action.addEventListener('click', () => openTicket(ticket, resolved ? 'feedback' : 'edit'));
-    row.append(open, summary, action);
+    summary.append(date, statusBadge(ticket.status), action);
+    row.append(open, summary);
     list.append(row);
   }
 }
