@@ -14,6 +14,18 @@ const statuses = { new: 'Nuevo', in_progress: 'En curso', resolved: 'Resuelto' }
 const statusOptions = Object.entries(statuses).map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
 const app = document.querySelector('#app');
 
+function passwordField(id) {
+  return `
+    <div class="field wide">
+      <label for="${id}">Contraseña</label>
+      <div class="password-field">
+        <input id="${id}" name="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required>
+        <button type="button" class="secondary password-toggle" aria-controls="${id}" aria-label="Mostrar contraseña">Mostrar</button>
+      </div>
+    </div>
+  `;
+}
+
 app.innerHTML = `
   <header class="topbar">
     <div class="shell header-content">
@@ -46,7 +58,7 @@ app.innerHTML = `
                   ${Object.entries(requesters).map(([id, name]) => `<option value="${id}">${name}</option>`).join('')}
                 </select>
               </div>
-              <div class="field wide"><label for="request-password">Contraseña</label><input id="request-password" name="password" type="password" autocomplete="current-password" required></div>
+              ${passwordField('request-password')}
             </div>
             <div class="form-end"><button class="primary" id="request-sign-in">Ingresar ${arrowIcon}</button></div>
           </form>
@@ -113,7 +125,7 @@ app.innerHTML = `
         <div class="card-heading"><span class="icon-tile">${lockIcon}</span><h2>Acceso privado</h2></div>
         <div class="fields">
           <div class="field wide"><label for="admin-email">Correo</label><input id="admin-email" name="email" type="email" autocomplete="username" required></div>
-          <div class="field wide"><label for="admin-password">Contraseña</label><input id="admin-password" name="password" type="password" autocomplete="current-password" required></div>
+          ${passwordField('admin-password')}
         </div>
         <div class="form-end"><button class="primary" id="sign-in">Ingresar ${arrowIcon}</button></div>
       </form>
@@ -197,6 +209,7 @@ const description = find('description');
 const search = find('ticket-search');
 const filterButtons = [...document.querySelectorAll('[data-filter]')];
 const historyFilters = [...document.querySelectorAll('[data-history-filter]')];
+const passwordToggles = [...document.querySelectorAll('.password-toggle')];
 const timeZone = 'America/Santo_Domingo';
 const dateFormat = new Intl.DateTimeFormat('es-DO', { dateStyle: 'medium', timeZone });
 const technicianTime = new Intl.DateTimeFormat('es-DO', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone });
@@ -228,6 +241,27 @@ function showMessage(id, text, error = false) {
 function setBusy(button, busy, label, icon) {
   button.disabled = busy;
   button.innerHTML = busy ? label : `${label} ${icon}`;
+}
+
+function setPasswordVisible(button, visible) {
+  const input = find(button.getAttribute('aria-controls'));
+  const label = visible ? 'Ocultar' : 'Mostrar';
+  input.type = visible ? 'text' : 'password';
+  button.textContent = label;
+  button.setAttribute('aria-label', `${label} contraseña`);
+}
+
+for (const button of passwordToggles) {
+  button.addEventListener('click', event => {
+    const input = find(button.getAttribute('aria-controls'));
+    const { selectionStart, selectionEnd } = input;
+    setPasswordVisible(button, input.type === 'password');
+    if (event.detail > 0) {
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(selectionStart, selectionEnd);
+    }
+  });
+  button.form.addEventListener('submit', () => setPasswordVisible(button, false));
 }
 
 function errorText(error, fallback) {
@@ -800,6 +834,7 @@ find('sign-out').addEventListener('click', async () => {
 });
 
 function route(focus = false) {
+  for (const button of passwordToggles) setPasswordVisible(button, false);
   if (location.hash.startsWith('#solicitud=')) history.replaceState(null, '', '#solicitud');
   panel = location.hash === '#panel';
   find('request-view').hidden = panel;

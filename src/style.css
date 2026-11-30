@@ -70,6 +70,9 @@ nav { display: flex; align-items: center; gap: 6px; }
 .field { display: grid; gap: 6px; min-width: 0; }
 .wide { grid-column: 1 / -1; }
 .field label { font-size: .875rem; font-weight: 650; }
+.password-field { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem; gap: 6px; }
+.password-field input { min-width: 0; }
+.password-field .password-toggle { padding-inline: 8px; }
 input, textarea, select { color: var(--ink); background: #fcfdfa; border: 1px solid #cedbd2; border-radius: 8px; padding: 10px 12px; width: 100%; min-height: 44px; font-size: .9375rem; }
 input:hover, textarea:hover, select:hover { border-color: #99b4a4; }
 input:focus, textarea:focus, select:focus { border-color: var(--focus); background: #fff; }
