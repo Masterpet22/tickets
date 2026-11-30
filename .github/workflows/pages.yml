@@ -42,7 +42,7 @@ jobs:
           done
           npm run build -- --base=./
 
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
@@ -58,4 +58,4 @@ jobs:
     steps:
       - name: Publicar la app
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
