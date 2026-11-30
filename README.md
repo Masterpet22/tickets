@@ -1,6 +1,6 @@
 # Mesa de ayuda
 
-Cada solicitante elige su nombre en la lista e ingresa su contraseña. Puede enviar tickets con asunto y descripción, y revisar su historial. Puede editar sus tickets nuevos o en curso y opinar sobre los resueltos. El botón **Ver opinión** abre el comentario guardado.
+Cada solicitante elige su nombre en la lista e ingresa su contraseña. Puede enviar tickets con asunto y descripción, ambos con un mínimo de cuatro caracteres, y revisar su historial. Puede editar sus tickets nuevos o en curso y opinar sobre los resueltos. El botón **Ver opinión** abre el comentario guardado.
 
 El historial tiene filtros **Pendientes** y **Resueltos**. La marca **Actualizado** aparece cuando el técnico cambia el estado y se quita al abrir el detalle. Al resolver un ticket, el técnico puede dejar una nota que el solicitante verá en ese detalle.
 
@@ -11,6 +11,8 @@ El panel privado muestra la fecha y hora de recepción y de última resolución 
 ## Cotizaciones de equipos
 
 En el **Panel privado**, abre **Cotizaciones** para registrar el área o destino, uno o más equipos con sus cantidades y un motivo opcional. Desde el detalle puedes copiar la solicitud para compartirla y cambiar su estado a **Pendiente**, **Cotizada** o **Comprada**.
+
+Al marcar la solicitud como **Cotizada** o **Comprada**, puedes guardar el proveedor y el precio unitario de cada equipo. La app multiplica cada precio por su cantidad y muestra el total en pesos dominicanos.
 
 ## Enlaces de producción
 

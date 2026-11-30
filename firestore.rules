@@ -33,8 +33,8 @@ service cloud.firestore {
     function canEditDetails(changed, data) {
       return resource.data.status in ['new', 'in_progress']
         && changed.hasOnly(['subject', 'description', 'updatedAt'])
-        && validText(data.subject, 3, 120)
-        && validText(data.description, 10, 3000)
+        && validText(data.subject, 4, 120)
+        && validText(data.description, 4, 3000)
         && data.updatedAt == request.time;
     }
 
@@ -97,6 +97,22 @@ service cloud.firestore {
         && validQuoteItem(items, 6) && validQuoteItem(items, 7);
     }
 
+    function validUnitPrice(prices, index) {
+      return index >= prices.size()
+        || (prices[index] is int && prices[index] >= 0 && prices[index] <= 99999999999);
+    }
+
+    function validQuotePricing(data) {
+      let prices = data.unitPrices;
+      return data.status in ['quoted', 'purchased']
+        && validText(data.supplier, 1, 120)
+        && prices is list && prices.size() == data.items.size()
+        && validUnitPrice(prices, 0) && validUnitPrice(prices, 1)
+        && validUnitPrice(prices, 2) && validUnitPrice(prices, 3)
+        && validUnitPrice(prices, 4) && validUnitPrice(prices, 5)
+        && validUnitPrice(prices, 6) && validUnitPrice(prices, 7);
+    }
+
     match /quotes/{id} {
       allow get, list: if isAdmin();
       allow create: if isAdmin()
@@ -110,9 +126,11 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
       allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'supplier', 'unitPrices'])
         && request.resource.data.status in ['pending', 'quoted', 'purchased']
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['supplier', 'unitPrices'])
+          || validQuotePricing(request.resource.data));
     }
 
     match /tickets/{id} {
@@ -121,8 +139,8 @@ service cloud.firestore {
         && hasTicketFields(request.resource.data)
         && request.resource.data.requesterUid == request.auth.uid
         && request.resource.data.name == get(requesterProfile()).data.name
-        && validText(request.resource.data.subject, 3, 120)
-        && validText(request.resource.data.description, 10, 3000)
+        && validText(request.resource.data.subject, 4, 120)
+        && validText(request.resource.data.description, 4, 3000)
         && request.resource.data.status == 'new'
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;

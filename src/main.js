@@ -72,11 +72,11 @@ app.innerHTML = `
             <div class="fields">
               <div class="field wide">
                 <label for="subject">Asunto</label>
-                <input id="subject" name="subject" placeholder="Ej. Necesito acceso a una carpeta" required minlength="3" maxlength="120">
+                <input id="subject" name="subject" placeholder="Ej. Necesito acceso a una carpeta" required minlength="4" maxlength="120">
               </div>
               <div class="field wide">
                 <label for="description">Descripción</label>
-                <textarea id="description" name="description" rows="4" placeholder="Describe qué necesitas y comparte los detalles que nos ayuden a entender tu solicitud." aria-describedby="description-count" required minlength="10" maxlength="3000"></textarea>
+                <textarea id="description" name="description" rows="4" placeholder="Describe qué necesitas y comparte los detalles que nos ayuden a entender tu solicitud." aria-describedby="description-count" required minlength="4" maxlength="3000"></textarea>
                 <div class="field-note" id="description-count">0 / 3000</div>
               </div>
             </div>
@@ -186,8 +186,8 @@ app.innerHTML = `
     </form>
     <form id="ticket-edit-form" hidden>
       <div class="fields">
-        <div class="field wide"><label for="edit-subject">Asunto</label><input id="edit-subject" name="subject" required minlength="3" maxlength="120"></div>
-        <div class="field wide"><label for="edit-description">Descripción</label><textarea id="edit-description" name="description" rows="4" required minlength="10" maxlength="3000"></textarea></div>
+        <div class="field wide"><label for="edit-subject">Asunto</label><input id="edit-subject" name="subject" required minlength="4" maxlength="120"></div>
+        <div class="field wide"><label for="edit-description">Descripción</label><textarea id="edit-description" name="description" rows="4" required minlength="4" maxlength="3000"></textarea></div>
       </div>
       <p id="edit-message" class="message" role="status" hidden></p>
       <div class="form-end"><button class="primary" id="save-edit">Guardar cambios ${checkIcon}</button></div>
@@ -491,9 +491,9 @@ function readText(field, minimum) {
 }
 
 function readDetails(form) {
-  const subject = readText(form.elements.subject, 3);
+  const subject = readText(form.elements.subject, 4);
   if (subject === undefined) return;
-  const description = readText(form.elements.description, 10);
+  const description = readText(form.elements.description, 4);
   if (description !== undefined) return { subject, description };
 }
 

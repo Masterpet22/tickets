@@ -133,6 +133,6 @@ export function submitQuote(details, uid) {
   });
 }
 
-export function saveQuoteStatus(id, status) {
-  return updateDoc(doc(db, 'quotes', id), { status, updatedAt: serverTimestamp() });
+export function updateQuote(id, status, pricing) {
+  return updateDoc(doc(db, 'quotes', id), { status, ...pricing, updatedAt: serverTimestamp() });
 }

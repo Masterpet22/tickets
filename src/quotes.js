@@ -1,10 +1,16 @@
-import { saveQuoteStatus, submitQuote, watchQuotes } from './firebase.js';
+import { submitQuote, updateQuote, watchQuotes } from './firebase.js';
 import closeIcon from 'lucide/icons/x.svg?raw';
 
 const statuses = { pending: 'Pendiente', quoted: 'Cotizada', purchased: 'Comprada' };
 const statusOptions = Object.entries(statuses).map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
 const dateFormat = new Intl.DateTimeFormat('es-DO', { dateStyle: 'medium', timeZone: 'America/Santo_Domingo' });
+const currencyFormat = new Intl.NumberFormat('es-DO', { style: 'currency', currency: 'DOP' });
 const maxItems = 8;
+
+function quoteTotal(items, unitPrices) {
+  const cents = items.reduce((sum, item, index) => sum + item.quantity * unitPrices[index], 0);
+  return currencyFormat.format(cents / 100);
+}
 
 export const quotesMarkup = `
   <section id="quotes-panel" aria-label="Cotizaciones" hidden>
@@ -48,7 +54,17 @@ export const quotesMarkup = `
       <p class="message" id="quote-detail-message" role="status" hidden></p>
       <form id="quote-status-form">
         <div class="field"><label for="quote-status">Estado</label><select id="quote-status">${statusOptions}</select></div>
-        <div class="form-end"><button class="primary" id="quote-save-status">Guardar estado</button></div>
+        <fieldset class="quote-pricing" id="quote-pricing" disabled hidden>
+          <legend>Datos de la cotización</legend>
+          <div class="field">
+            <label for="quote-supplier">Proveedor</label>
+            <input id="quote-supplier" maxlength="120" placeholder="Ej. Nombre del proveedor">
+          </div>
+          <h3>Precios unitarios en RD$</h3>
+          <div id="quote-unit-prices"></div>
+          <div class="quote-total"><label for="quote-total">Total</label><output id="quote-total">—</output></div>
+        </fieldset>
+        <div class="form-end"><button class="primary" id="quote-save-status">Guardar cotización</button></div>
       </form>
     </dialog>
   </section>
@@ -63,11 +79,17 @@ export function initializeQuotes(panel) {
   const list = find('quote-list');
   const detail = find('quote-detail');
   const copyText = find('quote-copy-text');
+  const pricingFields = find('quote-pricing');
+  const prices = find('quote-unit-prices');
+  const supplier = find('quote-supplier');
+  const statusField = find('quote-status');
+  const saveButton = find('quote-save-status');
   let stopWatching;
   let revision = 0;
   let uid;
   let activeQuote;
   let itemSequence = 0;
+  let priceInputs = [];
 
   function message(id, text = '', error = false) {
     const element = find(id);
@@ -159,6 +181,81 @@ export function initializeQuotes(panel) {
     }
   });
 
+  function readUnitPrices() {
+    if (priceInputs.some(input => input.value === '' || !input.validity.valid)) return null;
+    return priceInputs.map(input => Math.round(input.valueAsNumber * 100));
+  }
+
+  function updateTotal() {
+    const unitPrices = readUnitPrices();
+    find('quote-total').textContent = unitPrices ? quoteTotal(activeQuote.items, unitPrices) : '—';
+  }
+
+  function updatePricingVisibility() {
+    const visible = statusField.value !== 'pending';
+    pricingFields.hidden = !visible;
+    pricingFields.disabled = !visible;
+    saveButton.textContent = visible ? 'Guardar cotización' : 'Guardar estado';
+    if (!visible) {
+      supplier.setCustomValidity('');
+      for (const input of priceInputs) input.setCustomValidity('');
+    }
+    updateTotal();
+  }
+
+  function showPriceInputs(quote) {
+    supplier.value = quote.supplier ?? '';
+    supplier.setCustomValidity('');
+    prices.replaceChildren();
+    priceInputs = quote.items.map((item, index) => {
+      const row = document.createElement('div');
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      row.className = 'quote-price-row';
+      input.id = `quote-unit-price-${index}`;
+      input.type = 'number';
+      input.inputMode = 'decimal';
+      input.min = '0';
+      input.max = '999999999.99';
+      input.step = '0.01';
+      input.placeholder = '0.00';
+      input.setAttribute('aria-label', `Precio unitario de ${item.equipment}`);
+      const saved = quote.unitPrices?.[index];
+      if (saved !== undefined) input.value = (saved / 100).toFixed(2);
+      label.htmlFor = input.id;
+      label.textContent = `${item.quantity} × ${item.equipment}`;
+      row.append(label, input);
+      prices.append(row);
+      return input;
+    });
+    updatePricingVisibility();
+  }
+
+  function readPricing() {
+    if (pricingFields.hidden) return null;
+    const name = supplier.value.trim();
+    if (!supplier.value && !activeQuote.supplier && priceInputs.every(input => input.value === '')) return null;
+    if (!name) {
+      supplier.setCustomValidity('Escribe el nombre del proveedor.');
+      supplier.reportValidity();
+      return;
+    }
+    const unitPrices = readUnitPrices();
+    if (!unitPrices) {
+      const incomplete = priceInputs.find(input => input.value === '' || !input.validity.valid);
+      if (incomplete.value === '') incomplete.setCustomValidity('Escribe el precio unitario.');
+      incomplete.reportValidity();
+      return;
+    }
+    return { supplier: name, unitPrices };
+  }
+
+  statusField.addEventListener('change', updatePricingVisibility);
+  pricingFields.addEventListener('input', event => {
+    event.target.setCustomValidity('');
+    updateTotal();
+  });
+
   function openQuote(quote) {
     activeQuote = quote;
     find('quote-detail-title').textContent = quote.area;
@@ -173,7 +270,8 @@ export function initializeQuotes(panel) {
     const reason = find('quote-detail-reason');
     reason.hidden = !quote.reason;
     reason.textContent = quote.reason;
-    find('quote-status').value = quote.status;
+    statusField.value = quote.status;
+    showPriceInputs(quote);
     copyText.hidden = true;
     copyText.value = '';
     message('quote-detail-message');
@@ -198,6 +296,12 @@ export function initializeQuotes(panel) {
       const units = quote.items.reduce((sum, item) => sum + item.quantity, 0);
       meta.append(`${dateFormat.format(quote.createdAt.toDate())} · ${units} ${units === 1 ? 'unidad' : 'unidades'}`, state);
       row.append(open, meta);
+      if (quote.unitPrices) {
+        const price = document.createElement('p');
+        price.className = 'quote-saved-total';
+        price.textContent = `${quote.supplier} · ${quoteTotal(quote.items, quote.unitPrices)}`;
+        row.append(price);
+      }
       list.append(row);
     }
   }
@@ -227,26 +331,30 @@ export function initializeQuotes(panel) {
   find('quote-status-form').addEventListener('submit', async event => {
     event.preventDefault();
     const quote = activeQuote;
-    const button = find('quote-save-status');
-    if (!uid || !quote || button.disabled) return;
+    if (!uid || !quote || saveButton.disabled) return;
+    const pricing = readPricing();
+    if (pricing === undefined) return;
     const request = revision;
-    const status = find('quote-status').value;
-    button.disabled = true;
-    button.textContent = 'Guardando…';
+    const status = statusField.value;
+    statusField.disabled = true;
+    pricingFields.disabled = true;
+    saveButton.disabled = true;
+    saveButton.textContent = 'Guardando…';
     message('quote-detail-message');
     try {
-      await saveQuoteStatus(quote.id, status);
+      await updateQuote(quote.id, status, pricing);
       if (request !== revision) return;
       if (detail.open && activeQuote === quote) detail.close();
-      message('quote-message', 'Estado guardado.');
+      message('quote-message', pricing ? 'Cotización guardada.' : 'Estado guardado.');
     } catch {
       if (request === revision && detail.open && activeQuote === quote) {
-        message('quote-detail-message', 'No pudimos guardar el estado. Vuelve a intentar.', true);
+        message('quote-detail-message', 'No pudimos guardar la cotización. Vuelve a intentar.', true);
       }
     } finally {
       if (request === revision) {
-        button.disabled = false;
-        button.textContent = 'Guardar estado';
+        statusField.disabled = false;
+        saveButton.disabled = false;
+        updatePricingVisibility();
       }
     }
   });
@@ -281,10 +389,16 @@ export function initializeQuotes(panel) {
         find(id).replaceChildren();
       }
       copyText.value = '';
+      supplier.value = '';
+      prices.replaceChildren();
+      priceInputs = [];
+      find('quote-total').textContent = '—';
+      pricingFields.hidden = true;
+      pricingFields.disabled = true;
+      statusField.disabled = false;
       message('quote-message');
       message('quote-detail-message');
-      find('quote-save-status').disabled = false;
-      find('quote-save-status').textContent = 'Guardar estado';
+      saveButton.disabled = false;
     },
   };
 }

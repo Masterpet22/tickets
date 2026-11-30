@@ -136,6 +136,15 @@ code { overflow-wrap: anywhere; font-size: .9rem; }
 #quote-list li { padding-block: 11px; border-top: 1px solid var(--border); }
 #quote-list li:last-child { padding-bottom: 0; }
 .quote-row-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; }
+.quote-saved-total { margin-top: 5px; font-size: .875rem; font-weight: 650; overflow-wrap: anywhere; }
+.quote-pricing { display: grid; gap: 9px; min-width: 0; margin: 13px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.quote-pricing legend { padding-inline: 6px; font-weight: 700; font-size: .9rem; }
+.quote-pricing h3 { margin-top: 3px; font-size: .875rem; }
+.quote-price-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, 35%); align-items: center; gap: 8px; }
+.quote-price-row + .quote-price-row { margin-top: 7px; }
+.quote-price-row label { font-size: .875rem; overflow-wrap: anywhere; }
+.quote-price-row input { min-width: 0; }
+.quote-total { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; padding-top: 8px; border-top: 1px solid var(--border); font-weight: 700; font-variant-numeric: tabular-nums; }
 #quote-detail-items { margin: 13px 0; padding-left: 20px; overflow-wrap: anywhere; }
 #quote-detail-reason { margin-bottom: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #quote-copy-text, #quote-status-form { margin-top: 12px; }
