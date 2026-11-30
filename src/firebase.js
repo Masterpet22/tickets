@@ -81,16 +81,30 @@ export function watchTickets(onChange, onError, requesterUid) {
   }, onError);
 }
 
-export function saveStatus(id, status) {
+export function saveStatus(id, status, resolutionNote = '') {
   const ticket = doc(db, 'tickets', id);
   return runTransaction(db, async transaction => {
     const current = await transaction.get(ticket);
     if (!current.exists()) throw new Error('La solicitud ya no está disponible.');
     if (current.data().status === status) return;
-    const changes = { status, updatedAt: serverTimestamp() };
-    if (status === 'resolved') changes.resolvedAt = serverTimestamp();
+    const changes = { status, updatedAt: serverTimestamp(), technicianUpdatedAt: serverTimestamp() };
+    if (status === 'resolved') {
+      changes.resolvedAt = serverTimestamp();
+      changes.resolutionNote = resolutionNote;
+    }
     transaction.update(ticket, changes);
   });
+}
+
+export function watchSeenTickets(uid, onChange, onError) {
+  return onSnapshot(collection(db, 'requesters', uid, 'seenTickets'), snapshot => {
+    const seen = new Map(snapshot.docs.map(entry => [entry.id, entry.data().seenThrough]));
+    onChange(seen);
+  }, onError);
+}
+
+export function markTicketSeen(uid, ticketId, seenThrough) {
+  return setDoc(doc(db, 'requesters', uid, 'seenTickets', ticketId), { seenThrough });
 }
 
 export function editTicket(id, details) {

@@ -2,7 +2,11 @@
 
 Cada solicitante elige su nombre en la lista e ingresa su contraseña. Puede enviar tickets con asunto y descripción, y revisar su historial. Puede editar sus tickets nuevos o en curso y opinar sobre los resueltos. El botón **Ver opinión** abre el comentario guardado.
 
-Desde el panel privado puedes buscar todos los tickets, leer la retroalimentación y cambiar su estado a **Nuevo**, **En curso** o **Resuelto**. El panel muestra la fecha y hora de recepción y de última resolución en hora de Bolivia. La hora de resolución se registra al cambiar el estado a **Resuelto**. Los tickets resueltos antes de esa función pueden indicar **Sin registro**.
+El historial tiene filtros **Pendientes** y **Resueltos**. La marca **Actualizado** aparece cuando el técnico cambia el estado y se quita al abrir el detalle. Al resolver un ticket, el técnico puede dejar una nota que el solicitante verá en ese detalle.
+
+El panel privado muestra la fecha y hora de recepción y de última resolución en hora de República Dominicana (`America/Santo_Domingo`). La hora se registra al cambiar el estado a **Resuelto**. Los tickets resueltos antes de esa función pueden indicar **Sin registro**.
+
+**Análisis de solicitudes** cuenta todos los tickets para identificar quién más solicita. Si hay empate, muestra todas las personas empatadas. El tiempo promedio usa el tiempo transcurrido desde la recepción hasta la última resolución de los tickets que están resueltos y tienen ambas horas registradas.
 
 ## Enlaces de producción
 

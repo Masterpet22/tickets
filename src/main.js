@@ -6,7 +6,7 @@ import checkIcon from 'lucide/icons/check.svg?raw';
 import searchIcon from 'lucide/icons/search.svg?raw';
 import closeIcon from 'lucide/icons/x.svg?raw';
 import inboxIcon from 'lucide/icons/inbox.svg?raw';
-import { available, localMode, observeUser, loadRequester, submitTicket, login, loginRequester, logout, hasAdminAccess, watchTickets, saveStatus, editTicket, saveFeedback } from './firebase.js';
+import { available, localMode, observeUser, loadRequester, submitTicket, login, loginRequester, logout, hasAdminAccess, watchTickets, watchSeenTickets, markTicketSeen, saveStatus, editTicket, saveFeedback } from './firebase.js';
 import { requesters } from './requesters.js';
 import './style.css';
 
@@ -93,6 +93,10 @@ app.innerHTML = `
         </aside>
         <section class="card my-tickets" id="request-history" aria-labelledby="history-title" hidden>
           <div class="card-heading"><span class="icon-tile">${inboxIcon}</span><h2 id="history-title" tabindex="-1">Mis tickets</h2></div>
+          <div class="filters history-filters" role="group" aria-label="Filtrar mis tickets">
+            <button type="button" data-history-filter="pending" aria-pressed="true">Pendientes<span class="update-count" hidden></span></button>
+            <button type="button" data-history-filter="resolved" aria-pressed="false">Resueltos<span class="update-count" hidden></span></button>
+          </div>
           <p id="history-notice" class="message" role="status" hidden></p>
           <p id="history-message" role="status"></p>
           <ul id="history-list"></ul>
@@ -114,6 +118,13 @@ app.innerHTML = `
         <div class="form-end"><button class="primary" id="sign-in">Ingresar ${arrowIcon}</button></div>
       </form>
       <div id="inbox" hidden>
+        <section class="card analytics" aria-labelledby="analytics-title">
+          <h2 id="analytics-title">Análisis de solicitudes</h2>
+          <dl>
+            <div><dt>Quién más solicita</dt><dd id="analytics-requester">—</dd><dd class="analytics-context" id="analytics-count"></dd></div>
+            <div><dt>Tiempo promedio de solución</dt><dd id="analytics-time">—</dd><dd class="analytics-context" id="analytics-sample"></dd></div>
+          </dl>
+        </section>
         <div class="inbox-tools">
           <div class="filters" aria-label="Filtrar por estado" role="group">
             <button type="button" data-filter="all" aria-pressed="true">Todos <span>0</span></button>
@@ -139,13 +150,19 @@ app.innerHTML = `
       <dl class="detail-timeline" id="detail-timeline" hidden>
         <div><dt>Recibida</dt><dd id="detail-received"></dd></div>
         <div><dt>Última resolución</dt><dd id="detail-resolved"></dd></div>
+        <div id="detail-duration-field" hidden><dt>Tiempo de solución</dt><dd id="detail-duration"></dd></div>
       </dl>
       <p id="detail-read-status"></p>
       <p class="detail-description" id="detail-description"></p>
+      <section class="detail-feedback" id="detail-resolution-note" hidden><h3>Nota del técnico</h3><p id="detail-resolution-note-text"></p></section>
       <section class="detail-feedback" id="detail-feedback" hidden><h3>Retroalimentación</h3><p id="detail-feedback-text"></p></section>
     </div>
     <form id="status-form">
       <div class="field"><label for="detail-status">Estado</label><select id="detail-status">${statusOptions}</select></div>
+      <div class="field resolution-note-field" id="resolution-note-field" hidden>
+        <label for="resolution-note">Nota del técnico <span>(opcional)</span></label>
+        <textarea id="resolution-note" rows="3" maxlength="1000" placeholder="Explica qué se hizo para resolver la solicitud." disabled></textarea>
+      </div>
       <p id="detail-message" class="message" role="status" hidden></p>
       <div class="form-end"><button class="primary" id="save-status">Guardar estado ${checkIcon}</button></div>
     </form>
@@ -179,9 +196,10 @@ const detail = find('ticket-detail');
 const description = find('description');
 const search = find('ticket-search');
 const filterButtons = [...document.querySelectorAll('[data-filter]')];
-const dateFormat = new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium' });
-const technicianDate = new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium', timeZone: 'America/La_Paz' });
-const technicianTime = new Intl.DateTimeFormat('es-BO', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/La_Paz' });
+const historyFilters = [...document.querySelectorAll('[data-history-filter]')];
+const timeZone = 'America/Santo_Domingo';
+const dateFormat = new Intl.DateTimeFormat('es-DO', { dateStyle: 'medium', timeZone });
+const technicianTime = new Intl.DateTimeFormat('es-DO', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone });
 const ticketCode = id => `TK-${id}`;
 let panel = false;
 let currentUser;
@@ -191,9 +209,14 @@ let tickets = [];
 let filter = 'all';
 let activeTicket;
 let detailMode;
+let initialDetailStatus;
 let requestRevision = 0;
 let requester;
 let stopWatchingOwn;
+let stopWatchingSeen;
+let ownTickets;
+let seenUpdates;
+let historyFilter = 'pending';
 
 function showMessage(id, text, error = false) {
   const message = find(id);
@@ -224,12 +247,39 @@ function updateCount() {
   find('description-count').textContent = `${description.value.length} / 3000`;
 }
 
-function renderOwnTickets(items) {
+function historyGroup(ticket) {
+  return ticket.status === 'resolved' ? 'resolved' : 'pending';
+}
+
+function hasNewUpdate(ticket) {
+  if (!seenUpdates || !ticket.technicianUpdatedAt) return false;
+  const seen = seenUpdates.get(ticket.id);
+  return !seen || !ticket.technicianUpdatedAt.isEqual(seen);
+}
+
+function renderOwnTickets() {
+  if (!ownTickets) return;
+  const counts = { pending: 0, resolved: 0 };
+  for (const ticket of ownTickets) {
+    if (hasNewUpdate(ticket)) counts[historyGroup(ticket)]++;
+  }
+  for (const button of historyFilters) {
+    const group = button.dataset.historyFilter;
+    const count = counts[group];
+    const badge = button.querySelector('.update-count');
+    badge.hidden = count === 0;
+    badge.textContent = count;
+    badge.setAttribute('aria-label', count === 1 ? '1 actualización' : `${count} actualizaciones`);
+    button.setAttribute('aria-pressed', group === historyFilter);
+  }
+  const items = ownTickets.filter(ticket => historyGroup(ticket) === historyFilter);
   const list = find('history-list');
   list.replaceChildren();
-  find('history-message').textContent = items.length ? '' : 'Aquí aparecerán tus solicitudes.';
+  find('history-message').textContent = items.length ? ''
+    : historyFilter === 'resolved' ? 'Todavía no tienes tickets resueltos.' : 'No tienes tickets pendientes.';
   for (const ticket of items) {
     const row = document.createElement('li');
+    const heading = document.createElement('div');
     const open = document.createElement('button');
     const summary = document.createElement('div');
     const date = document.createElement('span');
@@ -237,6 +287,14 @@ function renderOwnTickets(items) {
     open.type = 'button';
     open.textContent = ticket.subject;
     open.addEventListener('click', () => openTicket(ticket, 'view'));
+    heading.className = 'history-ticket-title';
+    heading.append(open);
+    if (hasNewUpdate(ticket)) {
+      const mark = document.createElement('span');
+      mark.className = 'update-mark';
+      mark.textContent = 'Actualizado';
+      heading.append(mark);
+    }
     date.textContent = ticket.createdAt ? dateFormat.format(ticket.createdAt.toDate()) : 'Enviando…';
     const action = document.createElement('button');
     action.type = 'button';
@@ -247,15 +305,31 @@ function renderOwnTickets(items) {
     action.setAttribute('aria-label', `${action.textContent}: ${ticket.subject}`);
     action.addEventListener('click', () => openTicket(ticket, mode));
     summary.append(date, statusBadge(ticket.status), action);
-    row.append(open, summary);
+    row.append(heading, summary);
     list.append(row);
   }
+}
+
+for (const button of historyFilters) {
+  button.addEventListener('click', () => {
+    historyFilter = button.dataset.historyFilter;
+    renderOwnTickets();
+  });
 }
 
 async function renderRequest() {
   const revision = ++requestRevision;
   stopWatchingOwn?.();
   stopWatchingOwn = undefined;
+  stopWatchingSeen?.();
+  stopWatchingSeen = undefined;
+  ownTickets = undefined;
+  seenUpdates = undefined;
+  historyFilter = 'pending';
+  for (const button of historyFilters) {
+    button.setAttribute('aria-pressed', button.dataset.historyFilter === historyFilter);
+    button.querySelector('.update-count').hidden = true;
+  }
   requester = undefined;
   find('request-card').hidden = true;
   requestLoginForm.hidden = true;
@@ -310,13 +384,25 @@ async function renderRequest() {
     find('request-history').hidden = false;
     find('history-message').textContent = 'Cargando tus tickets…';
     stopWatchingOwn = watchTickets(items => {
-      if (revision === requestRevision) renderOwnTickets(items);
+      if (revision !== requestRevision) return;
+      ownTickets = items;
+      renderOwnTickets();
     }, () => {
       if (revision === requestRevision) {
+        ownTickets = undefined;
         find('history-list').replaceChildren();
         find('history-message').textContent = 'No pudimos cargar tus tickets. Vuelve a abrir la página.';
       }
     }, user.uid);
+    stopWatchingSeen = watchSeenTickets(user.uid, seen => {
+      if (revision !== requestRevision) return;
+      seenUpdates = seen;
+      renderOwnTickets();
+    }, () => {
+      if (revision !== requestRevision) return;
+      seenUpdates = undefined;
+      renderOwnTickets();
+    });
   } catch (error) {
     if (revision !== requestRevision) return;
     showMessage('request-access-message', errorText(error, 'No pudimos verificar tu acceso.'), true);
@@ -385,6 +471,8 @@ requestForm.addEventListener('submit', async event => {
   try {
     await submitTicket(details, requester);
     if (revision !== requestRevision) return;
+    historyFilter = 'pending';
+    renderOwnTickets();
     requestForm.reset();
     updateCount();
     requestForm.hidden = true;
@@ -422,12 +510,52 @@ function dateAndTime(timestamp, fallback = '—') {
   element.dateTime = date.toISOString();
   element.className = 'ticket-timestamp';
   clock.textContent = technicianTime.format(date);
-  element.append(`${technicianDate.format(date)} `, clock);
+  element.append(`${dateFormat.format(date)} `, clock);
   return element;
 }
 
 function resolutionTime(ticket) {
   return dateAndTime(ticket.resolvedAt, ticket.status === 'resolved' ? 'Sin registro' : '—');
+}
+
+function solutionDuration(ticket) {
+  if (!ticket.createdAt || !ticket.resolvedAt) return null;
+  const elapsed = ticket.resolvedAt.toMillis() - ticket.createdAt.toMillis();
+  return elapsed >= 0 ? elapsed : null;
+}
+
+function formatDuration(milliseconds) {
+  const minutes = Math.floor(milliseconds / 60000);
+  if (minutes < 1) return 'Menos de 1 min';
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  if (days) return hours ? `${days} d ${hours} h` : `${days} d`;
+  const remainder = minutes % 60;
+  if (hours && remainder) return `${hours} h ${remainder} min`;
+  return hours ? `${hours} h` : `${minutes} min`;
+}
+
+function renderAnalytics() {
+  const totals = new Map();
+  let totalElapsed = 0;
+  let sample = 0;
+  for (const ticket of tickets) {
+    if (ticket.name) totals.set(ticket.name, (totals.get(ticket.name) ?? 0) + 1);
+    if (ticket.status !== 'resolved') continue;
+    const elapsed = solutionDuration(ticket);
+    if (elapsed === null) continue;
+    totalElapsed += elapsed;
+    sample++;
+  }
+  const highest = Math.max(0, ...totals.values());
+  const leaders = [...totals].filter(([, count]) => count === highest).map(([name]) => name).sort((a, b) => a.localeCompare(b, 'es-DO'));
+  find('analytics-requester').textContent = leaders.join(', ') || '—';
+  find('analytics-count').textContent = highest
+    ? `${highest} ${highest === 1 ? 'solicitud' : 'solicitudes'}${leaders.length > 1 ? ' por persona' : ''}`
+    : 'Sin solicitudes';
+  find('analytics-time').textContent = sample ? formatDuration(totalElapsed / sample) : '—';
+  find('analytics-sample').textContent = sample === 1 ? '1 ticket con hora registrada'
+    : sample > 1 ? `${sample} tickets con hora registrada` : 'Sin resoluciones con hora registrada';
 }
 
 function renderTickets() {
@@ -465,6 +593,7 @@ function renderTickets() {
 function openTicket(ticket, mode = 'admin') {
   activeTicket = ticket.id;
   detailMode = mode;
+  initialDetailStatus = ticket.status;
   const admin = mode === 'admin';
   const editing = mode === 'edit';
   const givingFeedback = mode === 'feedback';
@@ -480,12 +609,19 @@ function openTicket(ticket, mode = 'admin') {
   find('detail-timeline').hidden = !admin;
   find('detail-received').replaceChildren(admin ? dateAndTime(ticket.createdAt) : '');
   find('detail-resolved').replaceChildren(admin ? resolutionTime(ticket) : '');
+  const duration = admin && ticket.status === 'resolved' ? solutionDuration(ticket) : null;
+  find('detail-duration-field').hidden = duration === null;
+  find('detail-duration').textContent = duration === null ? '' : formatDuration(duration);
+  find('detail-resolution-note').hidden = !ticket.resolutionNote;
+  find('detail-resolution-note-text').textContent = ticket.resolutionNote ?? '';
   find('status-form').hidden = !admin;
   find('detail-read-status').hidden = admin;
   find('detail-read-status').replaceChildren(statusBadge(ticket.status));
   find('detail-feedback').hidden = !ticket.feedback;
   find('detail-feedback-text').textContent = ticket.feedback ?? '';
   find('detail-status').value = ticket.status;
+  find('resolution-note').value = '';
+  syncResolutionNote();
   find('ticket-edit-form').hidden = !editing;
   find('feedback-form').hidden = !givingFeedback;
   find('opinion-view').hidden = !viewingOpinion;
@@ -504,8 +640,19 @@ function openTicket(ticket, mode = 'admin') {
   if (!detail.open) detail.showModal();
   if (editing) find('edit-subject').focus();
   if (givingFeedback) find('feedback-text').focus();
+  if (mode === 'view' && requester && ticket.technicianUpdatedAt && (!seenUpdates || hasNewUpdate(ticket))) {
+    // A newer update may arrive before the write. In that case it stays unread.
+    markTicketSeen(requester.uid, ticket.id, ticket.technicianUpdatedAt).catch(() => {});
+  }
 }
 
+function syncResolutionNote() {
+  const show = find('detail-status').value === 'resolved' && initialDetailStatus !== 'resolved';
+  find('resolution-note-field').hidden = !show;
+  find('resolution-note').disabled = !show;
+}
+
+find('detail-status').addEventListener('change', syncResolutionNote);
 find('close-detail').addEventListener('click', () => detail.close());
 for (const [mode, formId, buttonId, label, notice] of [
   ['edit', 'ticket-edit-form', 'save-edit', 'Guardar cambios', 'Cambios guardados.'],
@@ -553,7 +700,7 @@ find('status-form').addEventListener('submit', async event => {
   setBusy(button, true, 'Guardando…', checkIcon);
   showMessage('detail-message', '');
   try {
-    await saveStatus(id, find('detail-status').value);
+    await saveStatus(id, find('detail-status').value, find('resolution-note').value.trim());
     if (detail.open && activeTicket === id) {
       detail.close();
       showMessage('panel-message', 'Estado guardado.');
@@ -578,6 +725,7 @@ async function renderPanel() {
   stopWatching?.();
   stopWatching = undefined;
   tickets = [];
+  renderAnalytics();
   find('ticket-list').replaceChildren();
   if (detail.open) detail.close();
   loginForm.hidden = true;
@@ -614,6 +762,7 @@ async function renderPanel() {
     find('inbox').hidden = false;
     stopWatching = watchTickets(items => {
       tickets = items;
+      renderAnalytics();
       renderTickets();
     }, error => {
       find('inbox').hidden = true;

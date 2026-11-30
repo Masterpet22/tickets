@@ -46,18 +46,33 @@ service cloud.firestore {
     }
 
     function canUpdateStatus(changed, data) {
-      return changed.hasOnly(['status', 'updatedAt', 'resolvedAt'])
+      return changed.hasOnly(['status', 'updatedAt', 'technicianUpdatedAt', 'resolvedAt', 'resolutionNote'])
         && data.status in ['new', 'in_progress', 'resolved']
         && data.status != resource.data.status
         && data.updatedAt == request.time
+        && data.technicianUpdatedAt == request.time
         && (data.status == 'resolved'
           ? data.resolvedAt == request.time
-          : !changed.hasAny(['resolvedAt']));
+            && (data.resolutionNote == '' || validText(data.resolutionNote, 1, 1000))
+          : !changed.hasAny(['resolvedAt', 'resolutionNote']));
+    }
+
+    function canMarkSeen(ticketId, uid) {
+      let ticket = get(/databases/$(database)/documents/tickets/$(ticketId));
+      return ticket.data.requesterUid == uid
+        && request.resource.data.keys().toSet() == ['seenThrough'].toSet()
+        && request.resource.data.seenThrough is timestamp
+        && request.resource.data.seenThrough == ticket.data.technicianUpdatedAt;
     }
 
     match /requesters/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid
         && request.auth.token.firebase.sign_in_provider == 'password';
+
+      match /seenTickets/{ticketId} {
+        allow get, list: if isRequester() && request.auth.uid == uid;
+        allow create, update: if isRequester() && request.auth.uid == uid && canMarkSeen(ticketId, uid);
+      }
     }
 
     match /admins/{uid} {
