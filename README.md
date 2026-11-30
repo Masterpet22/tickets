@@ -8,6 +8,10 @@ El panel privado muestra la fecha y hora de recepción y de última resolución 
 
 **Análisis de solicitudes** cuenta todos los tickets para identificar quién más solicita. Si hay empate, muestra todas las personas empatadas. El tiempo promedio usa el tiempo transcurrido desde la recepción hasta la última resolución de los tickets que están resueltos y tienen ambas horas registradas.
 
+## Cotizaciones de equipos
+
+En el **Panel privado**, abre **Cotizaciones** para registrar el área o destino, uno o más equipos con sus cantidades y un motivo opcional. Desde el detalle puedes copiar la solicitud para compartirla y cambiar su estado a **Pendiente**, **Cotizada** o **Comprada**.
+
 ## Enlaces de producción
 
 - [Acceso de solicitantes en GitHub Pages](https://masterpet22.github.io/tickets/)

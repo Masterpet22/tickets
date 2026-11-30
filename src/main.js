@@ -8,6 +8,7 @@ import closeIcon from 'lucide/icons/x.svg?raw';
 import inboxIcon from 'lucide/icons/inbox.svg?raw';
 import { available, localMode, observeUser, loadRequester, submitTicket, login, loginRequester, logout, hasAdminAccess, watchTickets, watchSeenTickets, markTicketSeen, saveStatus, editTicket, saveFeedback } from './firebase.js';
 import { requesters } from './requesters.js';
+import { initializeQuotes, quotesMarkup } from './quotes.js';
 import './style.css';
 
 const statuses = { new: 'Nuevo', in_progress: 'En curso', resolved: 'Resuelto' };
@@ -117,7 +118,7 @@ app.innerHTML = `
     </section>
     <section id="panel-view" aria-labelledby="panel-title" hidden>
       <div class="intro panel-intro">
-        <div><h1 id="panel-title" tabindex="-1">Panel de solicitudes</h1><p>Revisa los tickets y actualiza su estado.</p></div>
+        <div><h1 id="panel-title" tabindex="-1">Panel de solicitudes</h1><p id="panel-description">Revisa los tickets y actualiza su estado.</p></div>
         <button class="secondary" type="button" id="sign-out" hidden>Cerrar sesión</button>
       </div>
       <p id="panel-message" class="message" role="status" hidden></p>
@@ -129,6 +130,10 @@ app.innerHTML = `
         </div>
         <div class="form-end"><button class="primary" id="sign-in">Ingresar ${arrowIcon}</button></div>
       </form>
+      <nav class="panel-sections" id="panel-sections" aria-label="Secciones del panel técnico" hidden>
+        <a class="nav-link" id="panel-tickets-link" href="#panel">Solicitudes</a>
+        <a class="nav-link" id="panel-quotes-link" href="#cotizaciones">Cotizaciones</a>
+      </nav>
       <div id="inbox" hidden>
         <section class="card analytics" aria-labelledby="analytics-title">
           <h2 id="analytics-title">Análisis de solicitudes</h2>
@@ -152,6 +157,7 @@ app.innerHTML = `
           </table>
         </div>
       </div>
+      ${quotesMarkup}
     </section>
     <footer><span>Mesa de ayuda</span><span id="mode-indicator" hidden></span></footer>
   </main>
@@ -210,11 +216,13 @@ const search = find('ticket-search');
 const filterButtons = [...document.querySelectorAll('[data-filter]')];
 const historyFilters = [...document.querySelectorAll('[data-history-filter]')];
 const passwordToggles = [...document.querySelectorAll('.password-toggle')];
+const quotes = initializeQuotes(find('quotes-panel'));
 const timeZone = 'America/Santo_Domingo';
 const dateFormat = new Intl.DateTimeFormat('es-DO', { dateStyle: 'medium', timeZone });
 const technicianTime = new Intl.DateTimeFormat('es-DO', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone });
 const ticketCode = id => `TK-${id}`;
 let panel = false;
+let quotesPanel = false;
 let currentUser;
 let stopWatching;
 let panelRevision = 0;
@@ -758,12 +766,14 @@ async function renderPanel() {
   const revision = ++panelRevision;
   stopWatching?.();
   stopWatching = undefined;
+  quotes.stop();
   tickets = [];
   renderAnalytics();
   find('ticket-list').replaceChildren();
   if (detail.open) detail.close();
   loginForm.hidden = true;
   find('inbox').hidden = true;
+  find('panel-sections').hidden = true;
   find('sign-out').hidden = true;
   showMessage('panel-message', '');
   if (!panel) return;
@@ -790,6 +800,11 @@ async function renderPanel() {
       return;
     }
     showMessage('panel-message', '');
+    find('panel-sections').hidden = false;
+    if (quotesPanel) {
+      quotes.start(currentUser.uid);
+      return;
+    }
     find('empty-inbox').hidden = false;
     find('empty-inbox').querySelector('p').textContent = 'Cargando solicitudes…';
     find('ticket-table').hidden = true;
@@ -836,13 +851,20 @@ find('sign-out').addEventListener('click', async () => {
 function route(focus = false) {
   for (const button of passwordToggles) setPasswordVisible(button, false);
   if (location.hash.startsWith('#solicitud=')) history.replaceState(null, '', '#solicitud');
-  panel = location.hash === '#panel';
+  quotesPanel = location.hash === '#cotizaciones';
+  panel = location.hash === '#panel' || quotesPanel;
   find('request-view').hidden = panel;
   find('panel-view').hidden = !panel;
   find('request-link').toggleAttribute('aria-current', !panel);
   find('panel-link').toggleAttribute('aria-current', panel);
   find(panel ? 'panel-link' : 'request-link').setAttribute('aria-current', 'page');
-  document.title = panel ? 'Panel de solicitudes | Mesa de ayuda' : 'Mesa de ayuda';
+  const panelTitle = quotesPanel ? 'Cotizaciones de equipos' : 'Panel de solicitudes';
+  find('panel-title').textContent = panelTitle;
+  find('panel-description').textContent = quotesPanel ? 'Registra los equipos que hacen falta y da seguimiento a cada solicitud.' : 'Revisa los tickets y actualiza su estado.';
+  find('panel-tickets-link').removeAttribute('aria-current');
+  find('panel-quotes-link').removeAttribute('aria-current');
+  if (panel) find(quotesPanel ? 'panel-quotes-link' : 'panel-tickets-link').setAttribute('aria-current', 'page');
+  document.title = panel ? `${panelTitle} | Mesa de ayuda` : 'Mesa de ayuda';
   renderRequest();
   renderPanel();
   if (focus) find(panel ? 'panel-title' : 'request-title').focus();

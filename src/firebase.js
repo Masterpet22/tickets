@@ -114,3 +114,25 @@ export function editTicket(id, details) {
 export function saveFeedback(id, feedback) {
   return updateDoc(doc(db, 'tickets', id), { feedback, feedbackAt: serverTimestamp() });
 }
+
+export function watchQuotes(onChange, onError) {
+  const quotes = query(collection(db, 'quotes'), orderBy('createdAt', 'desc'));
+  return onSnapshot(quotes, snapshot => {
+    onChange(snapshot.docs.filter(quote => quote.get('createdAt')).map(quote => ({ ...quote.data(), id: quote.id })));
+  }, onError);
+}
+
+export function submitQuote(details, uid) {
+  const quote = doc(collection(db, 'quotes'));
+  return setDoc(quote, {
+    ...details,
+    status: 'pending',
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export function saveQuoteStatus(id, status) {
+  return updateDoc(doc(db, 'quotes', id), { status, updatedAt: serverTimestamp() });
+}

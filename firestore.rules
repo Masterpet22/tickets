@@ -80,6 +80,41 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'password';
     }
 
+    function validQuoteItem(items, index) {
+      return index >= items.size() ||
+        (items[index] is map
+          && items[index].keys().toSet() == ['equipment', 'quantity'].toSet()
+          && validText(items[index].equipment, 2, 120)
+          && items[index].quantity is int
+          && items[index].quantity >= 1 && items[index].quantity <= 999);
+    }
+
+    function validQuoteItems(items) {
+      return items is list && items.size() >= 1 && items.size() <= 8
+        && validQuoteItem(items, 0) && validQuoteItem(items, 1)
+        && validQuoteItem(items, 2) && validQuoteItem(items, 3)
+        && validQuoteItem(items, 4) && validQuoteItem(items, 5)
+        && validQuoteItem(items, 6) && validQuoteItem(items, 7);
+    }
+
+    match /quotes/{id} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && id.matches('[a-zA-Z0-9]{20}')
+        && request.resource.data.keys().toSet() == ['area', 'items', 'reason', 'status', 'createdBy', 'createdAt', 'updatedAt'].toSet()
+        && validText(request.resource.data.area, 2, 120)
+        && validQuoteItems(request.resource.data.items)
+        && (request.resource.data.reason == '' || validText(request.resource.data.reason, 1, 1000))
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status in ['pending', 'quoted', 'purchased']
+        && request.resource.data.updatedAt == request.time;
+    }
+
     match /tickets/{id} {
       allow create: if isRequester()
         && id.matches('[a-zA-Z0-9]{20}')
