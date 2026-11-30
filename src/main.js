@@ -124,7 +124,7 @@ app.innerHTML = `
         <div class="card inbox-card">
           <div id="empty-inbox" class="empty" role="status">${inboxIcon}<p>Cargando solicitudes…</p></div>
           <table id="ticket-table" hidden>
-            <thead><tr><th scope="col">Solicitud</th><th scope="col">Solicitante</th><th scope="col">Recibida</th><th scope="col">Estado</th></tr></thead>
+            <thead><tr><th scope="col">Solicitud</th><th scope="col">Solicitante</th><th scope="col">Recibida</th><th scope="col">Resolución</th><th scope="col">Estado</th></tr></thead>
             <tbody id="ticket-list"></tbody>
           </table>
         </div>
@@ -136,6 +136,10 @@ app.innerHTML = `
     <div class="detail-head"><h2 id="detail-subject"></h2><button class="icon-button" type="button" id="close-detail" aria-label="Cerrar detalle">${closeIcon}</button></div>
     <div id="detail-summary">
       <p class="detail-meta"><code id="detail-code" hidden></code><span id="detail-name"></span> <span id="detail-email"></span></p>
+      <dl class="detail-timeline" id="detail-timeline" hidden>
+        <div><dt>Recibida</dt><dd id="detail-received"></dd></div>
+        <div><dt>Última resolución</dt><dd id="detail-resolved"></dd></div>
+      </dl>
       <p id="detail-read-status"></p>
       <p class="detail-description" id="detail-description"></p>
       <section class="detail-feedback" id="detail-feedback" hidden><h3>Retroalimentación</h3><p id="detail-feedback-text"></p></section>
@@ -159,6 +163,11 @@ app.innerHTML = `
       <p id="feedback-message" class="message" role="status" hidden></p>
       <div class="form-end"><button class="primary" id="save-feedback">Guardar comentario ${checkIcon}</button></div>
     </form>
+    <section id="opinion-view" hidden>
+      <p class="feedback-subject" id="opinion-subject"></p>
+      <div class="detail-feedback"><p id="opinion-text"></p></div>
+      <button type="button" class="secondary" id="edit-opinion">Editar opinión</button>
+    </section>
   </dialog>
 `;
 
@@ -171,6 +180,8 @@ const description = find('description');
 const search = find('ticket-search');
 const filterButtons = [...document.querySelectorAll('[data-filter]')];
 const dateFormat = new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium' });
+const technicianDate = new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium', timeZone: 'America/La_Paz' });
+const technicianTime = new Intl.DateTimeFormat('es-BO', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/La_Paz' });
 const ticketCode = id => `TK-${id}`;
 let panel = false;
 let currentUser;
@@ -231,9 +242,10 @@ function renderOwnTickets(items) {
     action.type = 'button';
     action.className = 'secondary ticket-action';
     const resolved = ticket.status === 'resolved';
-    action.textContent = resolved ? 'Opinar' : 'Editar';
+    const mode = !resolved ? 'edit' : ticket.feedback ? 'opinion' : 'feedback';
+    action.textContent = mode === 'opinion' ? 'Ver opinión' : resolved ? 'Opinar' : 'Editar';
     action.setAttribute('aria-label', `${action.textContent}: ${ticket.subject}`);
-    action.addEventListener('click', () => openTicket(ticket, resolved ? 'feedback' : 'edit'));
+    action.addEventListener('click', () => openTicket(ticket, mode));
     summary.append(date, statusBadge(ticket.status), action);
     row.append(open, summary);
     list.append(row);
@@ -402,6 +414,22 @@ function statusBadge(status) {
   return badge;
 }
 
+function dateAndTime(timestamp, fallback = '—') {
+  if (!timestamp) return document.createTextNode(fallback);
+  const date = timestamp.toDate();
+  const element = document.createElement('time');
+  const clock = document.createElement('span');
+  element.dateTime = date.toISOString();
+  element.className = 'ticket-timestamp';
+  clock.textContent = technicianTime.format(date);
+  element.append(`${technicianDate.format(date)} `, clock);
+  return element;
+}
+
+function resolutionTime(ticket) {
+  return dateAndTime(ticket.resolvedAt, ticket.status === 'resolved' ? 'Sin registro' : '—');
+}
+
 function renderTickets() {
   const term = search.value.trim().toLocaleLowerCase('es');
   const counts = { all: tickets.length, new: 0, in_progress: 0, resolved: 0 };
@@ -423,7 +451,8 @@ function renderTickets() {
     open.addEventListener('click', () => openTicket(ticket));
     row.insertCell().append(open);
     row.insertCell().textContent = ticket.name;
-    row.insertCell().textContent = ticket.createdAt ? dateFormat.format(ticket.createdAt.toDate()) : '—';
+    row.insertCell().append(dateAndTime(ticket.createdAt));
+    row.insertCell().append(resolutionTime(ticket));
     row.insertCell().append(statusBadge(ticket.status));
   }
   find('ticket-table').hidden = visible.length === 0;
@@ -439,13 +468,18 @@ function openTicket(ticket, mode = 'admin') {
   const admin = mode === 'admin';
   const editing = mode === 'edit';
   const givingFeedback = mode === 'feedback';
+  const viewingOpinion = mode === 'opinion';
   find('detail-code').hidden = !admin;
   find('detail-code').textContent = admin ? ticketCode(ticket.id) : '';
-  find('detail-subject').textContent = editing ? 'Editar solicitud' : givingFeedback ? 'Retroalimentación' : ticket.subject;
+  find('detail-subject').textContent = editing ? 'Editar solicitud'
+    : givingFeedback ? 'Retroalimentación' : viewingOpinion ? 'Tu opinión' : ticket.subject;
   find('detail-name').textContent = ticket.name;
   find('detail-email').textContent = ticket.email ?? '';
   find('detail-description').textContent = ticket.description;
-  find('detail-summary').hidden = editing || givingFeedback;
+  find('detail-summary').hidden = editing || givingFeedback || viewingOpinion;
+  find('detail-timeline').hidden = !admin;
+  find('detail-received').replaceChildren(admin ? dateAndTime(ticket.createdAt) : '');
+  find('detail-resolved').replaceChildren(admin ? resolutionTime(ticket) : '');
   find('status-form').hidden = !admin;
   find('detail-read-status').hidden = admin;
   find('detail-read-status').replaceChildren(statusBadge(ticket.status));
@@ -454,16 +488,20 @@ function openTicket(ticket, mode = 'admin') {
   find('detail-status').value = ticket.status;
   find('ticket-edit-form').hidden = !editing;
   find('feedback-form').hidden = !givingFeedback;
+  find('opinion-view').hidden = !viewingOpinion;
   find('edit-subject').value = ticket.subject;
   find('edit-description').value = ticket.description;
   find('feedback-subject').textContent = ticket.subject;
   find('feedback-text').value = ticket.feedback ?? '';
+  find('opinion-subject').textContent = viewingOpinion ? ticket.subject : '';
+  find('opinion-text').textContent = viewingOpinion ? ticket.feedback : '';
+  find('edit-opinion').onclick = viewingOpinion ? () => openTicket(ticket, 'feedback') : null;
   for (const field of [find('edit-subject'), find('edit-description'), find('feedback-text')]) field.setCustomValidity('');
   showMessage('detail-message', '');
   showMessage('edit-message', '');
   showMessage('feedback-message', '');
   if (!admin) showMessage('history-notice', '');
-  detail.showModal();
+  if (!detail.open) detail.showModal();
   if (editing) find('edit-subject').focus();
   if (givingFeedback) find('feedback-text').focus();
 }

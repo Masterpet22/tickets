@@ -45,6 +45,16 @@ service cloud.firestore {
         && data.feedbackAt == request.time;
     }
 
+    function canUpdateStatus(changed, data) {
+      return changed.hasOnly(['status', 'updatedAt', 'resolvedAt'])
+        && data.status in ['new', 'in_progress', 'resolved']
+        && data.status != resource.data.status
+        && data.updatedAt == request.time
+        && (data.status == 'resolved'
+          ? data.resolvedAt == request.time
+          : !changed.hasAny(['resolvedAt']));
+    }
+
     match /requesters/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid
         && request.auth.token.firebase.sign_in_provider == 'password';
@@ -69,9 +79,7 @@ service cloud.firestore {
 
       allow get, list: if isAdmin() || isTicketOwner();
       allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
-        && request.resource.data.status in ['new', 'in_progress', 'resolved']
-        && request.resource.data.updatedAt == request.time;
+        && canUpdateStatus(request.resource.data.diff(resource.data).affectedKeys(), request.resource.data);
       allow update: if isTicketOwner()
         && (canEditDetails(request.resource.data.diff(resource.data).affectedKeys(), request.resource.data)
           || canSaveFeedback(request.resource.data.diff(resource.data).affectedKeys(), request.resource.data));

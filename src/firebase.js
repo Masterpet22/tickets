@@ -5,7 +5,7 @@ import {
 } from 'firebase/auth';
 import {
   collection, connectFirestoreEmulator, doc, getDocFromServer, getFirestore,
-  onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where,
+  onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, where,
 } from 'firebase/firestore';
 import { requesterEmail } from './requesters.js';
 
@@ -82,7 +82,15 @@ export function watchTickets(onChange, onError, requesterUid) {
 }
 
 export function saveStatus(id, status) {
-  return updateDoc(doc(db, 'tickets', id), { status, updatedAt: serverTimestamp() });
+  const ticket = doc(db, 'tickets', id);
+  return runTransaction(db, async transaction => {
+    const current = await transaction.get(ticket);
+    if (!current.exists()) throw new Error('La solicitud ya no está disponible.');
+    if (current.data().status === status) return;
+    const changes = { status, updatedAt: serverTimestamp() };
+    if (status === 'resolved') changes.resolvedAt = serverTimestamp();
+    transaction.update(ticket, changes);
+  });
 }
 
 export function editTicket(id, details) {

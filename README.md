@@ -1,6 +1,8 @@
 # Mesa de ayuda
 
-Cada solicitante elige su nombre en la lista e ingresa su contraseña. Puede enviar tickets con asunto y descripción, y revisar su historial. Puede editar sus tickets nuevos o en curso y dejar un comentario de retroalimentación en los resueltos. Desde el panel privado puedes buscar todos los tickets, leer la retroalimentación y cambiar su estado a **Nuevo**, **En curso** o **Resuelto**.
+Cada solicitante elige su nombre en la lista e ingresa su contraseña. Puede enviar tickets con asunto y descripción, y revisar su historial. Puede editar sus tickets nuevos o en curso y opinar sobre los resueltos. El botón **Ver opinión** abre el comentario guardado.
+
+Desde el panel privado puedes buscar todos los tickets, leer la retroalimentación y cambiar su estado a **Nuevo**, **En curso** o **Resuelto**. El panel muestra la fecha y hora de recepción y de última resolución en hora de Bolivia. La hora de resolución se registra al cambiar el estado a **Resuelto**. Los tickets resueltos antes de esa función pueden indicar **Sin registro**.
 
 ## Enlaces de producción
 
