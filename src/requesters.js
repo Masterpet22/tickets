@@ -1,6 +1,6 @@
 export const requesters = Object.freeze({
   'cesar-rodriguez': 'Cesar Rodriguez',
-  'yusergia-ledesma': 'Yusergia Ledesma',
+  'yusergia-ledesma': 'Yusergia Reyes',
   'ruben-alexander': 'Ruben Alexander',
   'xiomara-mateo': 'Xiomara Mateo',
   'yeurama-sanchez': 'Yeurama Sánchez',
