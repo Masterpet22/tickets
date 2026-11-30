@@ -3,12 +3,11 @@ import lockIcon from 'lucide/icons/lock-keyhole.svg?raw';
 import arrowIcon from 'lucide/icons/arrow-right.svg?raw';
 import fileIcon from 'lucide/icons/file-text.svg?raw';
 import checkIcon from 'lucide/icons/check.svg?raw';
-import mailIcon from 'lucide/icons/mail.svg?raw';
 import searchIcon from 'lucide/icons/search.svg?raw';
 import closeIcon from 'lucide/icons/x.svg?raw';
 import copyIcon from 'lucide/icons/copy.svg?raw';
 import inboxIcon from 'lucide/icons/inbox.svg?raw';
-import { available, localMode, observeUser, submitTicket, login, logout, hasAdminAccess, watchTickets, saveStatus } from './firebase.js';
+import { available, localMode, observeUser, loadRequester, submitTicket, login, logout, hasAdminAccess, getRequesterLinks, watchTickets, saveStatus } from './firebase.js';
 import './style.css';
 
 const statuses = { new: 'Nuevo', in_progress: 'En curso', resolved: 'Resuelto' };
@@ -18,7 +17,7 @@ const app = document.querySelector('#app');
 app.innerHTML = `
   <header class="topbar">
     <div class="shell header-content">
-      <a class="brand" href="#solicitud"><span class="brand-icon">${ticketIcon}</span>Mesa de ayuda</a>
+      <a class="brand" id="brand-link" href="#solicitud"><span class="brand-icon">${ticketIcon}</span>Mesa de ayuda</a>
       <nav aria-label="Navegación principal">
         <a class="nav-link" id="request-link" href="#solicitud">Nueva solicitud</a>
         <a class="nav-link" id="panel-link" href="#panel">${lockIcon} <span>Panel<span class="nav-extra"> privado</span></span></a>
@@ -29,24 +28,25 @@ app.innerHTML = `
     <section id="request-view" aria-labelledby="request-title">
       <div class="intro">
         <h1 id="request-title" tabindex="-1">Nueva solicitud</h1>
-        <p>Cuéntanos qué necesitas y te contactaremos por correo.</p>
+        <p>Envía una solicitud a la mesa de ayuda.</p>
       </div>
       <div class="request-layout">
         <div class="card">
-          <form id="request-form">
+          <section id="invite-info">
+            <div class="card-heading invite-heading">
+              <span class="icon-tile">${lockIcon}</span>
+              <h2>Acceso por invitación</h2>
+            </div>
+            <p id="invite-message" role="status">Abre tu enlace personal para enviar una solicitud.</p>
+            <button type="button" class="secondary invite-retry" id="invite-retry" hidden>Volver a intentar</button>
+          </section>
+          <form id="request-form" hidden>
             <div class="card-heading">
               <span class="icon-tile">${fileIcon}</span>
               <h2>Datos de tu solicitud</h2>
             </div>
+            <p class="requester"><span>Solicitante</span><strong id="requester-name"></strong></p>
             <div class="fields">
-              <div class="field">
-                <label for="name">Nombre completo</label>
-                <input id="name" name="name" autocomplete="name" placeholder="Ej. Ana Pérez" required minlength="2" maxlength="100">
-              </div>
-              <div class="field">
-                <label for="email">Correo de contacto</label>
-                <input id="email" type="email" name="email" autocomplete="email" placeholder="nombre@empresa.com" required pattern="[^@]+@[^@]+[.][^@]+" maxlength="254">
-              </div>
               <div class="field wide">
                 <label for="subject">Asunto</label>
                 <input id="subject" name="subject" placeholder="Ej. Necesito acceso a una carpeta" required minlength="3" maxlength="120">
@@ -84,10 +84,6 @@ app.innerHTML = `
               <span class="guide-icon">${checkIcon}</span>
               <div><h3>Recibes un código</h3><p>Guárdalo para hacer referencia a tu solicitud.</p></div>
             </div>
-            <div class="guide-row">
-              <span class="guide-icon">${mailIcon}</span>
-              <div><h3>Revisamos tu solicitud</h3><p>Te contactaremos por el correo que indiques.</p></div>
-            </div>
           </div>
         </aside>
       </div>
@@ -107,6 +103,12 @@ app.innerHTML = `
         <div class="form-end"><button class="primary" id="sign-in">Ingresar ${arrowIcon}</button></div>
       </form>
       <div id="inbox" hidden>
+        <details class="card access-links" id="access-links">
+          <summary>Enlaces de acceso</summary>
+          <p>Comparte cada enlace solo con la persona asignada.</p>
+          <p id="links-message" role="status"></p>
+          <ul id="links-list"></ul>
+        </details>
         <div class="inbox-tools">
           <div class="filters" aria-label="Filtrar por estado" role="group">
             <button type="button" data-filter="all" aria-pressed="true">Todos <span>0</span></button>
@@ -154,6 +156,9 @@ let panelRevision = 0;
 let tickets = [];
 let filter = 'all';
 let activeTicket;
+let requestToken;
+let requestRevision = 0;
+let requester;
 
 function showMessage(id, text, error = false) {
   const message = find(id);
@@ -184,12 +189,67 @@ function updateCount() {
   find('description-count').textContent = `${description.value.length} / 3000`;
 }
 
+async function renderRequest(token, retry = false) {
+  if (!retry && token === requestToken) return;
+  requestToken = token;
+  const revision = ++requestRevision;
+  requester = undefined;
+  const requestHref = token ? `#solicitud=${token}` : '#solicitud';
+  find('request-link').href = requestHref;
+  find('brand-link').href = requestHref;
+  find('invite-retry').hidden = true;
+  find('invite-info').hidden = false;
+  find('confirmation').hidden = true;
+  find('copy-message').textContent = '';
+  requestForm.reset();
+  for (const input of [find('subject'), description]) input.setCustomValidity('');
+  updateCount();
+  requestForm.hidden = true;
+  setBusy(find('submit-ticket'), false, 'Enviar solicitud', arrowIcon);
+  showMessage('request-message', '');
+
+  const message = find('invite-message');
+  if (!token) {
+    message.textContent = 'Abre tu enlace personal para enviar una solicitud.';
+    return;
+  }
+  if (!available) {
+    message.textContent = 'El formulario aún no está conectado a Firebase.';
+    return;
+  }
+  message.textContent = 'Comprobando tu enlace…';
+  try {
+    const name = await loadRequester(token);
+    if (revision !== requestRevision) return;
+    if (!name) {
+      message.textContent = 'El enlace no está activo. Pide uno nuevo a la mesa de ayuda.';
+      return;
+    }
+    requester = { token, name };
+    find('requester-name').textContent = name;
+    find('invite-info').hidden = true;
+    requestForm.hidden = false;
+  } catch (error) {
+    if (revision !== requestRevision) return;
+    if (error.code === 'permission-denied') {
+      message.textContent = 'El enlace no está activo. Pide uno nuevo a la mesa de ayuda.';
+    } else {
+      message.textContent = 'No pudimos comprobar el enlace. Revisa tu conexión y vuelve a intentar.';
+      find('invite-retry').hidden = false;
+    }
+  }
+}
+
+find('invite-retry').addEventListener('click', () => renderRequest(requestToken, true));
 description.addEventListener('input', updateCount);
 requestForm.addEventListener('input', event => event.target.setCustomValidity(''));
 requestForm.addEventListener('submit', async event => {
   event.preventDefault();
+  const button = find('submit-ticket');
+  if (!requester || button.disabled) return;
+  const revision = requestRevision;
   const details = Object.fromEntries(new FormData(requestForm));
-  const minimums = { name: 2, email: 3, subject: 3, description: 10 };
+  const minimums = { subject: 3, description: 10 };
   for (const key of Object.keys(details)) {
     details[key] = details[key].trim();
     if (details[key].length < minimums[key]) {
@@ -199,23 +259,29 @@ requestForm.addEventListener('submit', async event => {
     }
   }
 
-  const button = find('submit-ticket');
   setBusy(button, true, 'Enviando…', arrowIcon);
   showMessage('request-message', '');
-  const waiting = setTimeout(() => showMessage('request-message', 'Esperando confirmación de Firebase…'), 5000);
+  const waiting = setTimeout(() => {
+    if (revision === requestRevision) showMessage('request-message', 'Esperando confirmación de Firebase…');
+  }, 5000);
   try {
-    const id = await submitTicket(details);
+    const id = await submitTicket(details, requester);
+    if (revision !== requestRevision) return;
     find('ticket-code').textContent = ticketCode(id);
     requestForm.reset();
     updateCount();
     requestForm.hidden = true;
     find('confirmation').hidden = false;
-    find('confirmation-title').focus();
+    if (!panel) find('confirmation-title').focus();
   } catch (error) {
-    showMessage('request-message', errorText(error, 'No se pudo guardar tu solicitud. Vuelve a intentar.'), true);
+    if (revision !== requestRevision) return;
+    const message = error.code === 'permission-denied'
+      ? 'No pudimos enviar la solicitud con este enlace. Comprueba que siga activo.'
+      : errorText(error, 'No se pudo guardar tu solicitud. Vuelve a intentar.');
+    showMessage('request-message', message, true);
   } finally {
     clearTimeout(waiting);
-    setBusy(button, false, 'Enviar solicitud', arrowIcon);
+    if (revision === requestRevision) setBusy(button, false, 'Enviar solicitud', arrowIcon);
   }
 });
 
@@ -233,7 +299,7 @@ find('another-ticket').addEventListener('click', () => {
   find('copy-message').textContent = '';
   showMessage('request-message', '');
   requestForm.hidden = false;
-  find('name').focus();
+  find('subject').focus();
 });
 
 function renderTickets() {
@@ -245,7 +311,7 @@ function renderTickets() {
     button.querySelector('span').textContent = counts[button.dataset.filter];
   }
   const visible = tickets.filter(ticket => (filter === 'all' || ticket.status === filter)
-    && [ticketCode(ticket.id), ticket.subject, ticket.name, ticket.email].some(value => value.toLocaleLowerCase('es').includes(term)));
+    && [ticketCode(ticket.id), ticket.subject, ticket.name, ticket.email ?? ''].some(value => value.toLocaleLowerCase('es').includes(term)));
   const list = find('ticket-list');
   list.replaceChildren();
   for (const ticket of visible) {
@@ -275,7 +341,7 @@ function openTicket(ticket) {
   find('detail-code').textContent = ticketCode(ticket.id);
   find('detail-subject').textContent = ticket.subject;
   find('detail-name').textContent = ticket.name;
-  find('detail-email').textContent = ticket.email;
+  find('detail-email').textContent = ticket.email ?? '';
   find('detail-description').textContent = ticket.description;
   find('detail-status').value = ticket.status;
   showMessage('detail-message', '');
@@ -310,12 +376,57 @@ for (const button of filterButtons) {
 }
 search.addEventListener('input', renderTickets);
 
+const accessLinks = find('access-links');
+accessLinks.addEventListener('toggle', async () => {
+  if (!accessLinks.open) return;
+  const revision = panelRevision;
+  const list = find('links-list');
+  list.replaceChildren();
+  const message = find('links-message');
+  message.textContent = 'Cargando enlaces…';
+  try {
+    const links = await getRequesterLinks();
+    if (revision !== panelRevision || !accessLinks.open) return;
+    const active = links.filter(link => link.active).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    message.textContent = active.length ? '' : 'No hay enlaces activos.';
+    for (const link of active) {
+      const row = document.createElement('li');
+      const name = document.createElement('span');
+      name.textContent = link.name;
+      const copy = document.createElement('button');
+      const url = new URL(location.href);
+      url.hash = `solicitud=${link.token}`;
+      copy.type = 'button';
+      copy.className = 'secondary';
+      copy.textContent = 'Copiar enlace';
+      copy.setAttribute('aria-label', `Copiar enlace de ${link.name}`);
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(url.href);
+          message.textContent = `Enlace de ${link.name} copiado.`;
+        } catch {
+          message.textContent = url.href;
+        }
+      });
+      row.append(name, copy);
+      list.append(row);
+    }
+  } catch {
+    if (revision === panelRevision && accessLinks.open) {
+      message.textContent = 'No pudimos cargar los enlaces. Cierra y vuelve a abrir esta sección.';
+    }
+  }
+});
+
 async function renderPanel() {
   const revision = ++panelRevision;
   stopWatching?.();
   stopWatching = undefined;
   tickets = [];
   find('ticket-list').replaceChildren();
+  accessLinks.open = false;
+  find('links-list').replaceChildren();
+  find('links-message').textContent = '';
   if (detail.open) detail.close();
   loginForm.hidden = true;
   find('inbox').hidden = true;
@@ -395,15 +506,12 @@ function route(focus = false) {
   find('panel-link').toggleAttribute('aria-current', panel);
   find(panel ? 'panel-link' : 'request-link').setAttribute('aria-current', 'page');
   document.title = panel ? 'Panel de solicitudes | Mesa de ayuda' : 'Mesa de ayuda';
+  if (!panel) renderRequest(location.hash.match(/^#solicitud=([a-f0-9]{48})$/)?.[1] ?? null);
   renderPanel();
   if (focus) find(panel ? 'panel-title' : 'request-title').focus();
 }
 
 if (localMode) showMessage('mode-indicator', 'Modo local · Firebase Emulator');
-if (!available) {
-  find('submit-ticket').disabled = true;
-  showMessage('request-message', 'Configura Firebase para habilitar el envío de solicitudes.', true);
-}
 window.addEventListener('hashchange', () => route(true));
 observeUser(user => {
   currentUser = user;

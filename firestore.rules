@@ -13,7 +13,26 @@ service cloud.firestore {
     }
 
     function hasTicketFields(data) {
-      return data.keys().toSet() == ['name', 'email', 'subject', 'description', 'status', 'createdAt', 'updatedAt'].toSet();
+      return data.keys().toSet() == ['name', 'requesterToken', 'subject', 'description', 'status', 'createdAt', 'updatedAt'].toSet();
+    }
+
+    function canRequest() {
+      return request.auth != null
+        && (request.auth.token.firebase.sign_in_provider == 'anonymous' || isAdmin());
+    }
+
+    function validRequester(data) {
+      let token = data.requesterToken;
+      let link = /databases/$(database)/documents/requesterLinks/$(token);
+      return token is string && token.matches('[a-f0-9]{48}')
+        && exists(link)
+        && get(link).data.active == true
+        && data.name == get(link).data.name;
+    }
+
+    match /requesterLinks/{token} {
+      allow get: if canRequest() && resource.data.active == true;
+      allow list: if isAdmin();
     }
 
     match /admins/{uid} {
@@ -22,13 +41,11 @@ service cloud.firestore {
     }
 
     match /tickets/{id} {
-      allow create: if request.auth != null
-        && (request.auth.token.firebase.sign_in_provider == 'anonymous' || isAdmin())
+      allow create: if canRequest()
         && id.matches('[a-zA-Z0-9]{20}')
         && hasTicketFields(request.resource.data)
+        && validRequester(request.resource.data)
         && validText(request.resource.data.name, 2, 100)
-        && validText(request.resource.data.email, 3, 254)
-        && request.resource.data.email.matches('[^@\\s]+@[^@\\s]+[.][^@\\s]+')
         && validText(request.resource.data.subject, 3, 120)
         && validText(request.resource.data.description, 10, 3000)
         && request.resource.data.status == 'new'

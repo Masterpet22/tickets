@@ -4,7 +4,7 @@ import {
   signInWithEmailAndPassword, signOut,
 } from 'firebase/auth';
 import {
-  collection, connectFirestoreEmulator, doc, getDocFromServer, getFirestore,
+  collection, connectFirestoreEmulator, doc, getDocFromServer, getDocsFromServer, getFirestore,
   onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc,
 } from 'firebase/firestore';
 
@@ -35,12 +35,24 @@ export function observeUser(callback) {
   return auth ? onAuthStateChanged(auth, callback) : () => {};
 }
 
-export async function submitTicket(details) {
+async function ensureRequesterSession() {
   await auth.authStateReady();
   if (!auth.currentUser) await signInAnonymously(auth);
+}
+
+export async function loadRequester(token) {
+  await ensureRequesterSession();
+  const link = await getDocFromServer(doc(db, 'requesterLinks', token));
+  return link.data()?.name;
+}
+
+export async function submitTicket(details, requester) {
+  await ensureRequesterSession();
   const ticket = doc(collection(db, 'tickets'));
   await setDoc(ticket, {
     ...details,
+    name: requester.name,
+    requesterToken: requester.token,
     status: 'new',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -59,6 +71,11 @@ export function logout() {
 export async function hasAdminAccess(user) {
   const permission = await getDocFromServer(doc(db, 'admins', user.uid));
   return permission.exists();
+}
+
+export async function getRequesterLinks() {
+  const links = await getDocsFromServer(collection(db, 'requesterLinks'));
+  return links.docs.map(link => ({ ...link.data(), token: link.id }));
 }
 
 export function watchTickets(onChange, onError) {
