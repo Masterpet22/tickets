@@ -136,3 +136,16 @@ export function submitQuote(details, uid) {
 export function updateQuote(id, status, pricing) {
   return updateDoc(doc(db, 'quotes', id), { status, ...pricing, updatedAt: serverTimestamp() });
 }
+
+export function watchInventory(onChange, onError) {
+  const inventory = query(collection(db, 'inventory'), orderBy('equipment'));
+  return onSnapshot(inventory, snapshot => {
+    onChange(snapshot.docs.filter(item => item.get('createdAt')).map(item => ({ ...item.data(), id: item.id })));
+  }, onError);
+}
+
+export function saveInventoryItem(details, uid, id) {
+  if (id) return updateDoc(doc(db, 'inventory', id), { ...details, updatedAt: serverTimestamp() });
+  const item = doc(collection(db, 'inventory'));
+  return setDoc(item, { ...details, createdBy: uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+}

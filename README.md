@@ -12,7 +12,11 @@ El panel privado muestra la fecha y hora de recepción y de última resolución 
 
 En el **Panel privado**, abre **Cotizaciones** para registrar el área o destino, uno o más equipos con sus cantidades y un motivo opcional. Desde el detalle puedes copiar la solicitud para compartirla y cambiar su estado a **Pendiente**, **Cotizada** o **Comprada**.
 
-Al marcar la solicitud como **Cotizada** o **Comprada**, puedes guardar el proveedor y el precio unitario de cada equipo. La app multiplica cada precio por su cantidad y muestra el total en pesos dominicanos.
+Al marcar la solicitud como **Cotizada** o **Comprada**, puedes indicar el proveedor y agregar los precios unitarios que conozcas. La app calcula el total en pesos dominicanos o el subtotal de los equipos que ya tienen precio. Desde el detalle puedes descargar un PDF de la solicitud o cotización guardada.
+
+## Inventario
+
+En el **Panel privado**, abre **Inventario** para registrar el equipo, la cantidad y su ubicación. El listado agrupa los equipos por **Oficinas administrativas**, **Almacén P2**, **Almacén P3**, **Almacén azotea**, **Oficina** y **Entregado a**. Para una entrega, escribe el nombre de la persona que recibió el equipo. El botón **Editar** permite cambiar la cantidad o mover el registro a otra ubicación.
 
 ## Enlaces de producción
 

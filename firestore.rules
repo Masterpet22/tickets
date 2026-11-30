@@ -99,13 +99,14 @@ service cloud.firestore {
 
     function validUnitPrice(prices, index) {
       return index >= prices.size()
+        || prices[index] == null
         || (prices[index] is int && prices[index] >= 0 && prices[index] <= 99999999999);
     }
 
     function validQuotePricing(data) {
       let prices = data.unitPrices;
       return data.status in ['quoted', 'purchased']
-        && validText(data.supplier, 1, 120)
+        && (data.supplier == '' || validText(data.supplier, 1, 120))
         && prices is list && prices.size() == data.items.size()
         && validUnitPrice(prices, 0) && validUnitPrice(prices, 1)
         && validUnitPrice(prices, 2) && validUnitPrice(prices, 3)
@@ -131,6 +132,28 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['supplier', 'unitPrices'])
           || validQuotePricing(request.resource.data));
+    }
+
+    function validInventoryItem(data) {
+      return validText(data.equipment, 2, 120)
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 9999
+        && data.location in ['administrative', 'p2', 'p3', 'rooftop', 'office', 'assigned']
+        && (data.location == 'assigned' ? validText(data.recipient, 2, 120) : data.recipient == '');
+    }
+
+    match /inventory/{id} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && id.matches('[a-zA-Z0-9]{20}')
+        && request.resource.data.keys().toSet() == ['equipment', 'quantity', 'location', 'recipient', 'createdBy', 'createdAt', 'updatedAt'].toSet()
+        && validInventoryItem(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['equipment', 'quantity', 'location', 'recipient', 'updatedAt'])
+        && validInventoryItem(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
     }
 
     match /tickets/{id} {

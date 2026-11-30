@@ -1,16 +1,11 @@
 import { submitQuote, updateQuote, watchQuotes } from './firebase.js';
 import closeIcon from 'lucide/icons/x.svg?raw';
+import { downloadQuotePdf, quoteSummary } from './quote-document.js';
 
 const statuses = { pending: 'Pendiente', quoted: 'Cotizada', purchased: 'Comprada' };
 const statusOptions = Object.entries(statuses).map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
 const dateFormat = new Intl.DateTimeFormat('es-DO', { dateStyle: 'medium', timeZone: 'America/Santo_Domingo' });
-const currencyFormat = new Intl.NumberFormat('es-DO', { style: 'currency', currency: 'DOP' });
 const maxItems = 8;
-
-function quoteTotal(items, unitPrices) {
-  const cents = items.reduce((sum, item, index) => sum + item.quantity * unitPrices[index], 0);
-  return currencyFormat.format(cents / 100);
-}
 
 export const quotesMarkup = `
   <section id="quotes-panel" aria-label="Cotizaciones" hidden>
@@ -49,7 +44,10 @@ export const quotesMarkup = `
       <p class="detail-meta" id="quote-detail-date"></p>
       <ul id="quote-detail-items"></ul>
       <p id="quote-detail-reason" hidden></p>
-      <button class="secondary" id="quote-copy" type="button">Copiar solicitud</button>
+      <div class="quote-export-actions">
+        <button class="secondary" id="quote-copy" type="button">Copiar solicitud</button>
+        <button class="secondary" id="quote-download" type="button">Descargar PDF</button>
+      </div>
       <textarea id="quote-copy-text" aria-label="Texto de la solicitud" readonly hidden></textarea>
       <p class="message" id="quote-detail-message" role="status" hidden></p>
       <form id="quote-status-form">
@@ -60,9 +58,9 @@ export const quotesMarkup = `
             <label for="quote-supplier">Proveedor</label>
             <input id="quote-supplier" maxlength="120" placeholder="Ej. Nombre del proveedor">
           </div>
-          <h3>Precios unitarios en RD$</h3>
+          <h3>Precios unitarios en RD$ <span>(opcionales)</span></h3>
           <div id="quote-unit-prices"></div>
-          <div class="quote-total"><label for="quote-total">Total</label><output id="quote-total">—</output></div>
+          <div class="quote-total"><label id="quote-total-label" for="quote-total">Total</label><output id="quote-total">—</output></div>
         </fieldset>
         <div class="form-end"><button class="primary" id="quote-save-status">Guardar cotización</button></div>
       </form>
@@ -84,6 +82,7 @@ export function initializeQuotes(panel) {
   const supplier = find('quote-supplier');
   const statusField = find('quote-status');
   const saveButton = find('quote-save-status');
+  const downloadButton = find('quote-download');
   let stopWatching;
   let revision = 0;
   let uid;
@@ -182,13 +181,15 @@ export function initializeQuotes(panel) {
   });
 
   function readUnitPrices() {
-    if (priceInputs.some(input => input.value === '' || !input.validity.valid)) return null;
-    return priceInputs.map(input => Math.round(input.valueAsNumber * 100));
+    if (priceInputs.some(input => !input.validity.valid)) return null;
+    return priceInputs.map(input => input.value === '' ? null : Math.round(input.valueAsNumber * 100));
   }
 
   function updateTotal() {
     const unitPrices = readUnitPrices();
-    find('quote-total').textContent = unitPrices ? quoteTotal(activeQuote.items, unitPrices) : '—';
+    const summary = unitPrices && quoteSummary(activeQuote.items, unitPrices);
+    find('quote-total-label').textContent = summary?.label ?? 'Total';
+    find('quote-total').textContent = summary?.amount ?? '—';
   }
 
   function updatePricingVisibility() {
@@ -221,7 +222,7 @@ export function initializeQuotes(panel) {
       input.placeholder = '0.00';
       input.setAttribute('aria-label', `Precio unitario de ${item.equipment}`);
       const saved = quote.unitPrices?.[index];
-      if (saved !== undefined) input.value = (saved / 100).toFixed(2);
+      if (Number.isInteger(saved)) input.value = (saved / 100).toFixed(2);
       label.htmlFor = input.id;
       label.textContent = `${item.quantity} × ${item.equipment}`;
       row.append(label, input);
@@ -233,21 +234,9 @@ export function initializeQuotes(panel) {
 
   function readPricing() {
     if (pricingFields.hidden) return null;
-    const name = supplier.value.trim();
-    if (!supplier.value && !activeQuote.supplier && priceInputs.every(input => input.value === '')) return null;
-    if (!name) {
-      supplier.setCustomValidity('Escribe el nombre del proveedor.');
-      supplier.reportValidity();
-      return;
-    }
     const unitPrices = readUnitPrices();
-    if (!unitPrices) {
-      const incomplete = priceInputs.find(input => input.value === '' || !input.validity.valid);
-      if (incomplete.value === '') incomplete.setCustomValidity('Escribe el precio unitario.');
-      incomplete.reportValidity();
-      return;
-    }
-    return { supplier: name, unitPrices };
+    if (unitPrices) return { supplier: supplier.value.trim(), unitPrices };
+    priceInputs.find(input => !input.validity.valid).reportValidity();
   }
 
   statusField.addEventListener('change', updatePricingVisibility);
@@ -296,10 +285,11 @@ export function initializeQuotes(panel) {
       const units = quote.items.reduce((sum, item) => sum + item.quantity, 0);
       meta.append(`${dateFormat.format(quote.createdAt.toDate())} · ${units} ${units === 1 ? 'unidad' : 'unidades'}`, state);
       row.append(open, meta);
-      if (quote.unitPrices) {
+      const summary = quoteSummary(quote.items, quote.unitPrices);
+      if (quote.supplier || summary) {
         const price = document.createElement('p');
         price.className = 'quote-saved-total';
-        price.textContent = `${quote.supplier} · ${quoteTotal(quote.items, quote.unitPrices)}`;
+        price.textContent = [quote.supplier, summary && `${summary.label} ${summary.amount}`].filter(Boolean).join(' · ');
         row.append(price);
       }
       list.append(row);
@@ -307,6 +297,19 @@ export function initializeQuotes(panel) {
   }
 
   find('quote-close').addEventListener('click', () => detail.close());
+  downloadButton.addEventListener('click', async () => {
+    const quote = activeQuote;
+    if (!uid || !quote || downloadButton.disabled) return;
+    downloadButton.disabled = true;
+    message('quote-detail-message');
+    try {
+      await downloadQuotePdf(quote);
+    } catch {
+      if (detail.open && activeQuote === quote) message('quote-detail-message', 'No pudimos descargar el PDF. Vuelve a intentar.', true);
+    } finally {
+      downloadButton.disabled = false;
+    }
+  });
   find('quote-copy').addEventListener('click', async () => {
     const quote = activeQuote;
     const text = [

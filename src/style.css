@@ -119,7 +119,7 @@ code { overflow-wrap: anywhere; font-size: .9rem; }
 .panel-intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; }
 #panel-message { margin: 0 0 14px; }
 .login-card { max-width: 450px; }
-.panel-sections { border-bottom: 1px solid var(--border); margin-bottom: 18px; padding-bottom: 7px; }
+.panel-sections { flex-wrap: wrap; border-bottom: 1px solid var(--border); margin-bottom: 18px; padding-bottom: 7px; }
 .quote-form h2, .quote-history h2 { font-size: 1.25rem; line-height: 1.3; letter-spacing: -.024em; margin-bottom: 14px; }
 .quote-form fieldset { display: grid; min-width: 0; gap: 17px; margin: 0; padding: 0; border: 0; }
 .quote-form fieldset .form-end { margin-top: 0; }
@@ -140,6 +140,7 @@ code { overflow-wrap: anywhere; font-size: .9rem; }
 .quote-pricing { display: grid; gap: 9px; min-width: 0; margin: 13px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
 .quote-pricing legend { padding-inline: 6px; font-weight: 700; font-size: .9rem; }
 .quote-pricing h3 { margin-top: 3px; font-size: .875rem; }
+.quote-pricing h3 span { color: var(--muted); font-weight: 400; }
 .quote-price-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, 35%); align-items: center; gap: 8px; }
 .quote-price-row + .quote-price-row { margin-top: 7px; }
 .quote-price-row label { font-size: .875rem; overflow-wrap: anywhere; }
@@ -148,6 +149,15 @@ code { overflow-wrap: anywhere; font-size: .9rem; }
 #quote-detail-items { margin: 13px 0; padding-left: 20px; overflow-wrap: anywhere; }
 #quote-detail-reason { margin-bottom: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #quote-copy-text, #quote-status-form { margin-top: 12px; }
+.quote-export-actions, #inventory-form .form-end { display: flex; flex-wrap: wrap; gap: 8px; }
+.inventory-fields-row { display: grid; grid-template-columns: minmax(75px, 20%) minmax(0, 1fr); gap: 8px 12px; }
+.inventory-filter { margin-bottom: 13px; }
+.inventory-group + .inventory-group { margin-top: 14px; }
+.inventory-group h3 { color: var(--muted); font-size: .875rem; padding-bottom: 4px; }
+.inventory-group ul { margin: 0; padding: 0; list-style: none; }
+.inventory-group li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-block: 8px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.inventory-group li p { color: var(--muted); font-size: .875rem; }
+.inventory-group .inventory-edit { flex-shrink: 0; min-height: 38px; padding: 5px 10px; }
 .analytics { padding: 17px 20px; margin-bottom: 17px; }
 .analytics h2 { margin-bottom: 12px; font-size: 1.125rem; letter-spacing: -.024em; }
 .analytics dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 28px; margin: 0; }
@@ -221,6 +231,8 @@ dialog h2 { font-size: 1.45rem; line-height: 1.25; letter-spacing: -.025em; marg
   .intro p { font-size: 1rem; }
   .card { padding: 17px; }
   .fields { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .inventory-fields-row { grid-template-columns: minmax(0, 1fr); }
+  #inventory-form .form-end .primary { width: auto; }
   .card-heading { margin-bottom: 18px; }
   .form-end .primary, .search { width: 100%; }
   .analytics dl { grid-template-columns: minmax(0, 1fr); }

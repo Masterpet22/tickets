@@ -9,6 +9,7 @@ import inboxIcon from 'lucide/icons/inbox.svg?raw';
 import { available, localMode, observeUser, loadRequester, submitTicket, login, loginRequester, logout, hasAdminAccess, watchTickets, watchSeenTickets, markTicketSeen, saveStatus, editTicket, saveFeedback } from './firebase.js';
 import { requesters } from './requesters.js';
 import { initializeQuotes, quotesMarkup } from './quotes.js';
+import { initializeInventory, inventoryMarkup } from './inventory.js';
 import './style.css';
 
 const statuses = { new: 'Nuevo', in_progress: 'En curso', resolved: 'Resuelto' };
@@ -26,6 +27,12 @@ function passwordField(id) {
     </div>
   `;
 }
+
+const panelSections = {
+  '#panel': { title: 'Panel de solicitudes', label: 'Solicitudes', description: 'Revisa los tickets y actualiza su estado.' },
+  '#cotizaciones': { title: 'Cotizaciones de equipos', label: 'Cotizaciones', description: 'Registra los equipos que hacen falta y da seguimiento a cada solicitud.' },
+  '#inventario': { title: 'Inventario', label: 'Inventario', description: 'Registra equipos y consulta dónde están o a quién se entregaron.' },
+};
 
 app.innerHTML = `
   <header class="topbar">
@@ -131,8 +138,7 @@ app.innerHTML = `
         <div class="form-end"><button class="primary" id="sign-in">Ingresar ${arrowIcon}</button></div>
       </form>
       <nav class="panel-sections" id="panel-sections" aria-label="Secciones del panel técnico" hidden>
-        <a class="nav-link" id="panel-tickets-link" href="#panel">Solicitudes</a>
-        <a class="nav-link" id="panel-quotes-link" href="#cotizaciones">Cotizaciones</a>
+        ${Object.entries(panelSections).map(([hash, section]) => `<a class="nav-link" href="${hash}">${section.label}</a>`).join('')}
       </nav>
       <div id="inbox" hidden>
         <section class="card analytics" aria-labelledby="analytics-title">
@@ -158,6 +164,7 @@ app.innerHTML = `
         </div>
       </div>
       ${quotesMarkup}
+      ${inventoryMarkup}
     </section>
     <footer><span>Mesa de ayuda</span><span id="mode-indicator" hidden></span></footer>
   </main>
@@ -217,12 +224,13 @@ const filterButtons = [...document.querySelectorAll('[data-filter]')];
 const historyFilters = [...document.querySelectorAll('[data-history-filter]')];
 const passwordToggles = [...document.querySelectorAll('.password-toggle')];
 const quotes = initializeQuotes(find('quotes-panel'));
+const inventory = initializeInventory(find('inventory-panel'));
 const timeZone = 'America/Santo_Domingo';
 const dateFormat = new Intl.DateTimeFormat('es-DO', { dateStyle: 'medium', timeZone });
 const technicianTime = new Intl.DateTimeFormat('es-DO', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone });
 const ticketCode = id => `TK-${id}`;
 let panel = false;
-let quotesPanel = false;
+let panelRoute;
 let currentUser;
 let stopWatching;
 let panelRevision = 0;
@@ -767,6 +775,7 @@ async function renderPanel() {
   stopWatching?.();
   stopWatching = undefined;
   quotes.stop();
+  inventory.stop();
   tickets = [];
   renderAnalytics();
   find('ticket-list').replaceChildren();
@@ -801,8 +810,12 @@ async function renderPanel() {
     }
     showMessage('panel-message', '');
     find('panel-sections').hidden = false;
-    if (quotesPanel) {
+    if (panelRoute === '#cotizaciones') {
       quotes.start(currentUser.uid);
+      return;
+    }
+    if (panelRoute === '#inventario') {
+      inventory.start(currentUser.uid);
       return;
     }
     find('empty-inbox').hidden = false;
@@ -851,20 +864,23 @@ find('sign-out').addEventListener('click', async () => {
 function route(focus = false) {
   for (const button of passwordToggles) setPasswordVisible(button, false);
   if (location.hash.startsWith('#solicitud=')) history.replaceState(null, '', '#solicitud');
-  quotesPanel = location.hash === '#cotizaciones';
-  panel = location.hash === '#panel' || quotesPanel;
+  panelRoute = location.hash;
+  const section = panelSections[panelRoute];
+  panel = Boolean(section);
   find('request-view').hidden = panel;
   find('panel-view').hidden = !panel;
   find('request-link').toggleAttribute('aria-current', !panel);
   find('panel-link').toggleAttribute('aria-current', panel);
   find(panel ? 'panel-link' : 'request-link').setAttribute('aria-current', 'page');
-  const panelTitle = quotesPanel ? 'Cotizaciones de equipos' : 'Panel de solicitudes';
-  find('panel-title').textContent = panelTitle;
-  find('panel-description').textContent = quotesPanel ? 'Registra los equipos que hacen falta y da seguimiento a cada solicitud.' : 'Revisa los tickets y actualiza su estado.';
-  find('panel-tickets-link').removeAttribute('aria-current');
-  find('panel-quotes-link').removeAttribute('aria-current');
-  if (panel) find(quotesPanel ? 'panel-quotes-link' : 'panel-tickets-link').setAttribute('aria-current', 'page');
-  document.title = panel ? `${panelTitle} | Mesa de ayuda` : 'Mesa de ayuda';
+  if (section) {
+    find('panel-title').textContent = section.title;
+    find('panel-description').textContent = section.description;
+    for (const link of find('panel-sections').querySelectorAll('a')) {
+      if (link.hash === panelRoute) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+  }
+  document.title = section ? `${section.title} | Mesa de ayuda` : 'Mesa de ayuda';
   renderRequest();
   renderPanel();
   if (focus) find(panel ? 'panel-title' : 'request-title').focus();
