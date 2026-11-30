@@ -7,7 +7,8 @@ import searchIcon from 'lucide/icons/search.svg?raw';
 import closeIcon from 'lucide/icons/x.svg?raw';
 import copyIcon from 'lucide/icons/copy.svg?raw';
 import inboxIcon from 'lucide/icons/inbox.svg?raw';
-import { available, localMode, observeUser, loadRequester, submitTicket, login, logout, hasAdminAccess, getRequesterLinks, watchTickets, saveStatus } from './firebase.js';
+import { available, localMode, observeUser, loadRequester, submitTicket, login, loginRequester, logout, hasAdminAccess, watchTickets, saveStatus } from './firebase.js';
+import { requesters } from './requesters.js';
 import './style.css';
 
 const statuses = { new: 'Nuevo', in_progress: 'En curso', resolved: 'Resuelto' };
@@ -17,33 +18,43 @@ const app = document.querySelector('#app');
 app.innerHTML = `
   <header class="topbar">
     <div class="shell header-content">
-      <a class="brand" id="brand-link" href="#solicitud"><span class="brand-icon">${ticketIcon}</span>Mesa de ayuda</a>
+      <a class="brand" href="#solicitud"><span class="brand-icon">${ticketIcon}</span>Mesa de ayuda</a>
       <nav aria-label="Navegación principal">
-        <a class="nav-link" id="request-link" href="#solicitud">Nueva solicitud</a>
+        <a class="nav-link" id="request-link" href="#solicitud">Mis solicitudes</a>
         <a class="nav-link" id="panel-link" href="#panel">${lockIcon} <span>Panel<span class="nav-extra"> privado</span></span></a>
       </nav>
     </div>
   </header>
   <main class="shell">
     <section id="request-view" aria-labelledby="request-title">
-      <div class="intro">
-        <h1 id="request-title" tabindex="-1">Nueva solicitud</h1>
-        <p>Envía una solicitud a la mesa de ayuda.</p>
+      <div class="intro panel-intro">
+        <div><h1 id="request-title" tabindex="-1">Mis solicitudes</h1><p id="request-intro">Selecciona tu nombre e ingresa tu contraseña.</p></div>
+        <button class="secondary" type="button" id="request-sign-out" hidden>Cerrar sesión</button>
       </div>
+      <p class="message" id="request-access-message" role="status" hidden></p>
       <div class="request-layout">
-        <div class="card">
-          <section id="invite-info">
-            <div class="card-heading invite-heading">
+        <div class="card" id="request-card" hidden>
+          <form id="request-login-form" hidden>
+            <div class="card-heading">
               <span class="icon-tile">${lockIcon}</span>
-              <h2>Acceso por invitación</h2>
+              <h2>Inicia sesión</h2>
             </div>
-            <p id="invite-message" role="status">Abre tu enlace personal para enviar una solicitud.</p>
-            <button type="button" class="secondary invite-retry" id="invite-retry" hidden>Volver a intentar</button>
-          </section>
+            <div class="fields">
+              <div class="field wide">
+                <label for="request-account">Tu nombre</label>
+                <select id="request-account" name="account" required>
+                  <option value="">Selecciona tu nombre</option>
+                  ${Object.entries(requesters).map(([id, name]) => `<option value="${id}">${name}</option>`).join('')}
+                </select>
+              </div>
+              <div class="field wide"><label for="request-password">Contraseña</label><input id="request-password" name="password" type="password" autocomplete="current-password" required></div>
+            </div>
+            <div class="form-end"><button class="primary" id="request-sign-in">Ingresar ${arrowIcon}</button></div>
+          </form>
           <form id="request-form" hidden>
             <div class="card-heading">
               <span class="icon-tile">${fileIcon}</span>
-              <h2>Datos de tu solicitud</h2>
+              <h2>Nueva solicitud</h2>
             </div>
             <p class="requester"><span>Solicitante</span><strong id="requester-name"></strong></p>
             <div class="fields">
@@ -72,20 +83,25 @@ app.innerHTML = `
             <button class="primary" type="button" id="another-ticket">Enviar otra solicitud ${arrowIcon}</button>
           </section>
         </div>
-        <aside class="guide" aria-labelledby="guide-title">
+        <aside class="guide" id="request-guide" aria-labelledby="guide-title">
           <div class="guide-art" aria-hidden="true">
             <div class="orbit orbit-outer"></div><div class="orbit orbit-inner"></div>
             <div class="stub stub-back"></div>
             <div class="stub stub-front"><span>${ticketIcon}</span><i></i></div>
           </div>
           <div class="guide-content">
-            <h2 id="guide-title">¿Qué pasa después?</h2>
+            <h2 id="guide-title">Consulta tus tickets</h2>
             <div class="guide-row">
               <span class="guide-icon">${checkIcon}</span>
-              <div><h3>Recibes un código</h3><p>Guárdalo para hacer referencia a tu solicitud.</p></div>
+              <div><h3>Envía y da seguimiento</h3><p>Entra para enviar una solicitud y revisar su estado.</p></div>
             </div>
           </div>
         </aside>
+        <section class="card my-tickets" id="request-history" aria-labelledby="history-title" hidden>
+          <div class="card-heading"><span class="icon-tile">${inboxIcon}</span><h2 id="history-title">Mis tickets</h2></div>
+          <p id="history-message" role="status"></p>
+          <ul id="history-list"></ul>
+        </section>
       </div>
     </section>
     <section id="panel-view" aria-labelledby="panel-title" hidden>
@@ -103,12 +119,6 @@ app.innerHTML = `
         <div class="form-end"><button class="primary" id="sign-in">Ingresar ${arrowIcon}</button></div>
       </form>
       <div id="inbox" hidden>
-        <details class="card access-links" id="access-links">
-          <summary>Enlaces de acceso</summary>
-          <p>Comparte cada enlace solo con la persona asignada.</p>
-          <p id="links-message" role="status"></p>
-          <ul id="links-list"></ul>
-        </details>
         <div class="inbox-tools">
           <div class="filters" aria-label="Filtrar por estado" role="group">
             <button type="button" data-filter="all" aria-pressed="true">Todos <span>0</span></button>
@@ -131,6 +141,7 @@ app.innerHTML = `
     <div class="detail-head"><code id="detail-code"></code><button class="icon-button" type="button" id="close-detail" aria-label="Cerrar detalle">${closeIcon}</button></div>
     <h2 id="detail-subject"></h2>
     <p class="detail-meta"><span id="detail-name"></span> <span id="detail-email"></span></p>
+    <p id="detail-read-status"></p>
     <p class="detail-description" id="detail-description"></p>
     <form id="status-form">
       <div class="field"><label for="detail-status">Estado</label><select id="detail-status">${statusOptions}</select></div>
@@ -142,6 +153,7 @@ app.innerHTML = `
 
 const find = id => document.getElementById(id);
 const requestForm = find('request-form');
+const requestLoginForm = find('request-login-form');
 const loginForm = find('login-form');
 const detail = find('ticket-detail');
 const description = find('description');
@@ -156,9 +168,9 @@ let panelRevision = 0;
 let tickets = [];
 let filter = 'all';
 let activeTicket;
-let requestToken;
 let requestRevision = 0;
 let requester;
+let stopWatchingOwn;
 
 function showMessage(id, text, error = false) {
   const message = find(id);
@@ -189,58 +201,124 @@ function updateCount() {
   find('description-count').textContent = `${description.value.length} / 3000`;
 }
 
-async function renderRequest(token, retry = false) {
-  if (!retry && token === requestToken) return;
-  requestToken = token;
+function renderOwnTickets(items) {
+  const list = find('history-list');
+  list.replaceChildren();
+  find('history-message').textContent = items.length ? '' : 'Aquí aparecerán tus solicitudes.';
+  for (const ticket of items) {
+    const row = document.createElement('li');
+    const open = document.createElement('button');
+    const summary = document.createElement('div');
+    const date = document.createElement('span');
+    open.className = 'ticket-button';
+    open.type = 'button';
+    open.textContent = ticket.subject;
+    open.addEventListener('click', () => openTicket(ticket, true));
+    date.textContent = ticket.createdAt ? dateFormat.format(ticket.createdAt.toDate()) : 'Enviando…';
+    summary.append(date, statusBadge(ticket.status));
+    row.append(open, summary);
+    list.append(row);
+  }
+}
+
+async function renderRequest() {
   const revision = ++requestRevision;
+  stopWatchingOwn?.();
+  stopWatchingOwn = undefined;
   requester = undefined;
-  const requestHref = token ? `#solicitud=${token}` : '#solicitud';
-  find('request-link').href = requestHref;
-  find('brand-link').href = requestHref;
-  find('invite-retry').hidden = true;
-  find('invite-info').hidden = false;
+  find('request-card').hidden = true;
+  requestLoginForm.hidden = true;
+  find('request-sign-out').hidden = true;
+  find('request-history').hidden = true;
+  find('request-guide').hidden = false;
+  find('history-list').replaceChildren();
   find('confirmation').hidden = true;
   find('copy-message').textContent = '';
+  find('requester-name').textContent = '';
+  find('request-intro').textContent = 'Selecciona tu nombre e ingresa tu contraseña.';
   requestForm.reset();
   for (const input of [find('subject'), description]) input.setCustomValidity('');
   updateCount();
   requestForm.hidden = true;
   setBusy(find('submit-ticket'), false, 'Enviar solicitud', arrowIcon);
   showMessage('request-message', '');
+  showMessage('request-access-message', '');
+  if (panel) return;
+  if (detail.open) detail.close();
 
-  const message = find('invite-message');
-  if (!token) {
-    message.textContent = 'Abre tu enlace personal para enviar una solicitud.';
-    return;
-  }
   if (!available) {
-    message.textContent = 'El formulario aún no está conectado a Firebase.';
+    showMessage('request-access-message', 'El formulario aún no está conectado a Firebase.', true);
     return;
   }
-  message.textContent = 'Comprobando tu enlace…';
+  if (currentUser === undefined) {
+    showMessage('request-access-message', 'Verificando sesión…');
+    return;
+  }
+  if (!currentUser || currentUser.isAnonymous) {
+    find('request-card').hidden = false;
+    requestLoginForm.hidden = false;
+    return;
+  }
+  const user = currentUser;
+  find('request-sign-out').hidden = false;
+  showMessage('request-access-message', 'Verificando acceso…');
   try {
-    const name = await loadRequester(token);
+    const profile = await loadRequester(user);
     if (revision !== requestRevision) return;
-    if (!name) {
-      message.textContent = 'El enlace no está activo. Pide uno nuevo a la mesa de ayuda.';
+    if (!profile?.name) {
+      showMessage('request-access-message', 'Para enviar una solicitud, cierra esta sesión e ingresa con tu nombre.');
       return;
     }
-    requester = { token, name };
-    find('requester-name').textContent = name;
-    find('invite-info').hidden = true;
+    requester = { uid: user.uid, name: profile.name };
+    find('requester-name').textContent = profile.name;
+    find('request-intro').textContent = 'Envía solicitudes y consulta su estado.';
+    showMessage('request-access-message', '');
+    find('request-card').hidden = false;
     requestForm.hidden = false;
+    find('request-guide').hidden = true;
+    find('request-history').hidden = false;
+    find('history-message').textContent = 'Cargando tus tickets…';
+    stopWatchingOwn = watchTickets(items => {
+      if (revision === requestRevision) renderOwnTickets(items);
+    }, () => {
+      if (revision === requestRevision) {
+        find('history-list').replaceChildren();
+        find('history-message').textContent = 'No pudimos cargar tus tickets. Vuelve a abrir la página.';
+      }
+    }, user.uid);
   } catch (error) {
     if (revision !== requestRevision) return;
-    if (error.code === 'permission-denied') {
-      message.textContent = 'El enlace no está activo. Pide uno nuevo a la mesa de ayuda.';
-    } else {
-      message.textContent = 'No pudimos comprobar el enlace. Revisa tu conexión y vuelve a intentar.';
-      find('invite-retry').hidden = false;
-    }
+    showMessage('request-access-message', errorText(error, 'No pudimos verificar tu acceso.'), true);
   }
 }
 
-find('invite-retry').addEventListener('click', () => renderRequest(requestToken, true));
+requestLoginForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const { account, password } = Object.fromEntries(new FormData(requestLoginForm));
+  if (!Object.hasOwn(requesters, account)) return;
+  const button = find('request-sign-in');
+  setBusy(button, true, 'Ingresando…', arrowIcon);
+  showMessage('request-access-message', '');
+  try {
+    await loginRequester(account, password);
+    requestLoginForm.reset();
+  } catch (error) {
+    const message = ['auth/invalid-credential', 'auth/invalid-login-credentials', 'auth/wrong-password', 'auth/user-not-found'].includes(error.code)
+      ? 'Revisa el nombre y la contraseña.' : errorText(error, 'No pudimos iniciar sesión.');
+    showMessage('request-access-message', message, true);
+  } finally {
+    find('request-password').value = '';
+    setBusy(button, false, 'Ingresar', arrowIcon);
+  }
+});
+
+find('request-sign-out').addEventListener('click', async () => {
+  try {
+    await logout();
+  } catch (error) {
+    showMessage('request-access-message', errorText(error, 'No se pudo cerrar sesión.'), true);
+  }
+});
 description.addEventListener('input', updateCount);
 requestForm.addEventListener('input', event => event.target.setCustomValidity(''));
 requestForm.addEventListener('submit', async event => {
@@ -275,9 +353,7 @@ requestForm.addEventListener('submit', async event => {
     if (!panel) find('confirmation-title').focus();
   } catch (error) {
     if (revision !== requestRevision) return;
-    const message = error.code === 'permission-denied'
-      ? 'No pudimos enviar la solicitud con este enlace. Comprueba que siga activo.'
-      : errorText(error, 'No se pudo guardar tu solicitud. Vuelve a intentar.');
+    const message = errorText(error, 'No se pudo guardar tu solicitud. Vuelve a intentar.');
     showMessage('request-message', message, true);
   } finally {
     clearTimeout(waiting);
@@ -302,6 +378,13 @@ find('another-ticket').addEventListener('click', () => {
   find('subject').focus();
 });
 
+function statusBadge(status) {
+  const badge = document.createElement('span');
+  badge.className = `badge badge-${status}`;
+  badge.textContent = statuses[status];
+  return badge;
+}
+
 function renderTickets() {
   const term = search.value.trim().toLocaleLowerCase('es');
   const counts = { all: tickets.length, new: 0, in_progress: 0, resolved: 0 };
@@ -324,10 +407,7 @@ function renderTickets() {
     row.insertCell().append(open);
     row.insertCell().textContent = ticket.name;
     row.insertCell().textContent = ticket.createdAt ? dateFormat.format(ticket.createdAt.toDate()) : '—';
-    const badge = document.createElement('span');
-    badge.className = `badge badge-${ticket.status}`;
-    badge.textContent = statuses[ticket.status];
-    row.insertCell().append(badge);
+    row.insertCell().append(statusBadge(ticket.status));
   }
   find('ticket-table').hidden = visible.length === 0;
   find('empty-inbox').hidden = visible.length > 0;
@@ -336,13 +416,16 @@ function renderTickets() {
     : 'Las solicitudes aparecerán aquí cuando alguien envíe un ticket.';
 }
 
-function openTicket(ticket) {
+function openTicket(ticket, readOnly = false) {
   activeTicket = ticket.id;
   find('detail-code').textContent = ticketCode(ticket.id);
   find('detail-subject').textContent = ticket.subject;
   find('detail-name').textContent = ticket.name;
   find('detail-email').textContent = ticket.email ?? '';
   find('detail-description').textContent = ticket.description;
+  find('status-form').hidden = readOnly;
+  find('detail-read-status').hidden = !readOnly;
+  find('detail-read-status').replaceChildren(statusBadge(ticket.status));
   find('detail-status').value = ticket.status;
   showMessage('detail-message', '');
   detail.showModal();
@@ -351,6 +434,7 @@ function openTicket(ticket) {
 find('close-detail').addEventListener('click', () => detail.close());
 find('status-form').addEventListener('submit', async event => {
   event.preventDefault();
+  if (!panel) return;
   const id = activeTicket;
   const button = find('save-status');
   setBusy(button, true, 'Guardando…', checkIcon);
@@ -376,57 +460,12 @@ for (const button of filterButtons) {
 }
 search.addEventListener('input', renderTickets);
 
-const accessLinks = find('access-links');
-accessLinks.addEventListener('toggle', async () => {
-  if (!accessLinks.open) return;
-  const revision = panelRevision;
-  const list = find('links-list');
-  list.replaceChildren();
-  const message = find('links-message');
-  message.textContent = 'Cargando enlaces…';
-  try {
-    const links = await getRequesterLinks();
-    if (revision !== panelRevision || !accessLinks.open) return;
-    const active = links.filter(link => link.active).sort((a, b) => a.name.localeCompare(b.name, 'es'));
-    message.textContent = active.length ? '' : 'No hay enlaces activos.';
-    for (const link of active) {
-      const row = document.createElement('li');
-      const name = document.createElement('span');
-      name.textContent = link.name;
-      const copy = document.createElement('button');
-      const url = new URL(location.href);
-      url.hash = `solicitud=${link.token}`;
-      copy.type = 'button';
-      copy.className = 'secondary';
-      copy.textContent = 'Copiar enlace';
-      copy.setAttribute('aria-label', `Copiar enlace de ${link.name}`);
-      copy.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(url.href);
-          message.textContent = `Enlace de ${link.name} copiado.`;
-        } catch {
-          message.textContent = url.href;
-        }
-      });
-      row.append(name, copy);
-      list.append(row);
-    }
-  } catch {
-    if (revision === panelRevision && accessLinks.open) {
-      message.textContent = 'No pudimos cargar los enlaces. Cierra y vuelve a abrir esta sección.';
-    }
-  }
-});
-
 async function renderPanel() {
   const revision = ++panelRevision;
   stopWatching?.();
   stopWatching = undefined;
   tickets = [];
   find('ticket-list').replaceChildren();
-  accessLinks.open = false;
-  find('links-list').replaceChildren();
-  find('links-message').textContent = '';
   if (detail.open) detail.close();
   loginForm.hidden = true;
   find('inbox').hidden = true;
@@ -499,6 +538,7 @@ find('sign-out').addEventListener('click', async () => {
 });
 
 function route(focus = false) {
+  if (location.hash.startsWith('#solicitud=')) history.replaceState(null, '', '#solicitud');
   panel = location.hash === '#panel';
   find('request-view').hidden = panel;
   find('panel-view').hidden = !panel;
@@ -506,7 +546,7 @@ function route(focus = false) {
   find('panel-link').toggleAttribute('aria-current', panel);
   find(panel ? 'panel-link' : 'request-link').setAttribute('aria-current', 'page');
   document.title = panel ? 'Panel de solicitudes | Mesa de ayuda' : 'Mesa de ayuda';
-  if (!panel) renderRequest(location.hash.match(/^#solicitud=([a-f0-9]{48})$/)?.[1] ?? null);
+  renderRequest();
   renderPanel();
   if (focus) find(panel ? 'panel-title' : 'request-title').focus();
 }
@@ -516,5 +556,6 @@ window.addEventListener('hashchange', () => route(true));
 observeUser(user => {
   currentUser = user;
   if (panel) renderPanel();
+  else renderRequest();
 });
 route();

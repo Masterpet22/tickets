@@ -12,8 +12,8 @@ JavaScript, Vite, Firebase Authentication y Cloud Firestore.
 
 ## Usuarios
 
-Compañeros autorizados que necesitan enviar una solicitud desde un enlace personal, sin iniciar sesión. La persona que recibe las solicitudes las gestiona desde un panel privado.
+Compañeros autorizados que necesitan enviar y consultar sus solicitudes. La persona que recibe las solicitudes las gestiona desde un panel privado.
 
 ## Flujo
 
-El enlace personal identifica al solicitante. El formulario recoge el asunto y la descripción y devuelve un código de referencia. El panel permite copiar enlaces de acceso, encontrar solicitudes y actualizar su estado.
+Cada solicitante elige su nombre y entra con su contraseña. El formulario recoge el asunto y la descripción y devuelve un código de referencia. Cada solicitante puede consultar el estado y los detalles de sus tickets. El panel permite encontrar todas las solicitudes y actualizar su estado.

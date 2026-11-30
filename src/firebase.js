@@ -1,12 +1,13 @@
 import { initializeApp } from 'firebase/app';
 import {
-  connectAuthEmulator, getAuth, onAuthStateChanged, signInAnonymously,
-  signInWithEmailAndPassword, signOut,
+  browserSessionPersistence, connectAuthEmulator, getAuth, onAuthStateChanged,
+  setPersistence, signInWithEmailAndPassword, signOut,
 } from 'firebase/auth';
 import {
-  collection, connectFirestoreEmulator, doc, getDocFromServer, getDocsFromServer, getFirestore,
-  onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc,
+  collection, connectFirestoreEmulator, doc, getDocFromServer, getFirestore,
+  onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where,
 } from 'firebase/firestore';
+import { requesterEmail } from './requesters.js';
 
 const env = import.meta.env;
 const config = {
@@ -35,24 +36,17 @@ export function observeUser(callback) {
   return auth ? onAuthStateChanged(auth, callback) : () => {};
 }
 
-async function ensureRequesterSession() {
-  await auth.authStateReady();
-  if (!auth.currentUser) await signInAnonymously(auth);
-}
-
-export async function loadRequester(token) {
-  await ensureRequesterSession();
-  const link = await getDocFromServer(doc(db, 'requesterLinks', token));
-  return link.data()?.name;
+export async function loadRequester(user) {
+  const profile = await getDocFromServer(doc(db, 'requesters', user.uid));
+  return profile.data();
 }
 
 export async function submitTicket(details, requester) {
-  await ensureRequesterSession();
   const ticket = doc(collection(db, 'tickets'));
   await setDoc(ticket, {
     ...details,
     name: requester.name,
-    requesterToken: requester.token,
+    requesterUid: requester.uid,
     status: 'new',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -64,6 +58,11 @@ export function login(email, password) {
   return signInWithEmailAndPassword(auth, email, password);
 }
 
+export async function loginRequester(id, password) {
+  await setPersistence(auth, browserSessionPersistence);
+  return login(requesterEmail(id), password);
+}
+
 export function logout() {
   return signOut(auth);
 }
@@ -73,15 +72,13 @@ export async function hasAdminAccess(user) {
   return permission.exists();
 }
 
-export async function getRequesterLinks() {
-  const links = await getDocsFromServer(collection(db, 'requesterLinks'));
-  return links.docs.map(link => ({ ...link.data(), token: link.id }));
-}
-
-export function watchTickets(onChange, onError) {
-  const tickets = query(collection(db, 'tickets'), orderBy('createdAt', 'desc'));
+export function watchTickets(onChange, onError, requesterUid) {
+  const constraint = requesterUid ? where('requesterUid', '==', requesterUid) : orderBy('createdAt', 'desc');
+  const tickets = query(collection(db, 'tickets'), constraint);
   return onSnapshot(tickets, snapshot => {
-    onChange(snapshot.docs.map(ticket => ({ id: ticket.id, ...ticket.data() })));
+    const results = snapshot.docs.map(ticket => ({ id: ticket.id, ...ticket.data() }));
+    if (requesterUid) results.sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
+    onChange(results);
   }, onError);
 }
 

@@ -12,27 +12,23 @@ service cloud.firestore {
         && value.matches('[\\s\\S]*\\S[\\s\\S]*');
     }
 
-    function hasTicketFields(data) {
-      return data.keys().toSet() == ['name', 'requesterToken', 'subject', 'description', 'status', 'createdAt', 'updatedAt'].toSet();
+    function requesterProfile() {
+      return /databases/$(database)/documents/requesters/$(request.auth.uid);
     }
 
-    function canRequest() {
+    function isRequester() {
       return request.auth != null
-        && (request.auth.token.firebase.sign_in_provider == 'anonymous' || isAdmin());
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && exists(requesterProfile());
     }
 
-    function validRequester(data) {
-      let token = data.requesterToken;
-      let link = /databases/$(database)/documents/requesterLinks/$(token);
-      return token is string && token.matches('[a-f0-9]{48}')
-        && exists(link)
-        && get(link).data.active == true
-        && data.name == get(link).data.name;
+    function hasTicketFields(data) {
+      return data.keys().toSet() == ['name', 'requesterUid', 'subject', 'description', 'status', 'createdAt', 'updatedAt'].toSet();
     }
 
-    match /requesterLinks/{token} {
-      allow get: if canRequest() && resource.data.active == true;
-      allow list: if isAdmin();
+    match /requesters/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'password';
     }
 
     match /admins/{uid} {
@@ -41,18 +37,19 @@ service cloud.firestore {
     }
 
     match /tickets/{id} {
-      allow create: if canRequest()
+      allow create: if isRequester()
         && id.matches('[a-zA-Z0-9]{20}')
         && hasTicketFields(request.resource.data)
-        && validRequester(request.resource.data)
-        && validText(request.resource.data.name, 2, 100)
+        && request.resource.data.requesterUid == request.auth.uid
+        && request.resource.data.name == get(requesterProfile()).data.name
         && validText(request.resource.data.subject, 3, 120)
         && validText(request.resource.data.description, 10, 3000)
         && request.resource.data.status == 'new'
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
 
-      allow get, list: if isAdmin();
+      allow get, list: if isAdmin()
+        || (isRequester() && resource.data.requesterUid == request.auth.uid);
       allow update: if isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
         && request.resource.data.status in ['new', 'in_progress', 'resolved']
